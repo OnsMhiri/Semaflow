@@ -1,0 +1,23 @@
+---
+# Playbook principal - déploiement d'un cluster Kubernetes (kubeadm + containerd + Calico)
+
+- name: Préparer tous les nœuds (prérequis système + containerd + paquets kube)
+  hosts: k8s_cluster
+  become: yes
+  roles:
+    - common
+    - containerd
+    - kube_packages
+
+- name: Initialiser le control-plane et installer Calico
+  hosts: control_plane
+  become: yes
+  roles:
+    - control_plane
+    - calico
+
+- name: Faire rejoindre les workers au cluster
+  hosts: workers
+  become: yes
+  roles:
+    - workers
