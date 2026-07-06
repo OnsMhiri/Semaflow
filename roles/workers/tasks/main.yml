@@ -1,0 +1,16 @@
+---
+- name: Vérifier si le nœud a déjà rejoint le cluster
+  stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: kubelet_conf
+
+- name: Copier la commande kubeadm join sur le worker
+  copy:
+    src: "{{ join_command_local_path }}"
+    dest: /tmp/kubeadm_join_command.sh
+    mode: "0700"
+  when: not kubelet_conf.stat.exists
+
+- name: Exécuter kubeadm join
+  command: sh /tmp/kubeadm_join_command.sh
+  when: not kubelet_conf.stat.exists

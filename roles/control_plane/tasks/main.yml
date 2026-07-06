@@ -1,0 +1,47 @@
+---
+
+- name: Vérifier si le cluster est déjà initialisé
+  stat:
+    path: /etc/kubernetes/admin.conf
+  register: kubeadm_admin_conf
+
+- name: Initialiser le control-plane avec kubeadm
+  command: >
+    kubeadm init
+    --apiserver-advertise-address={{ ansible_default_ipv4.address }}
+    --apiserver-cert-extra-sans={{ ansible_hostname }}
+    --pod-network-cidr={{ pod_network_cidr }}
+    --node-name {{ ansible_hostname }}
+  when: not kubeadm_admin_conf.stat.exists
+  register: kubeadm_init_result
+
+- name: Créer le répertoire .kube pour l'utilisateur courant
+  file:
+    path: "{{ ansible_env.HOME }}/.kube"
+    state: directory
+    mode: "0755"
+
+- name: Copier admin.conf vers le kubeconfig utilisateur
+  copy:
+    src: /etc/kubernetes/admin.conf
+    dest: "{{ ansible_env.HOME }}/.kube/config"
+    remote_src: yes
+    owner: "{{ ansible_env.USER | default('root') }}"
+    mode: "0600"
+
+- name: Générer la commande kubeadm join pour les workers
+  command: kubeadm token create --print-join-command
+  register: kubeadm_join_command
+  changed_when: false
+
+- name: Sauvegarder la commande join sur le control-plane
+  copy:
+    content: "{{ kubeadm_join_command.stdout }}\n"
+    dest: /tmp/kubeadm_join_command.sh
+    mode: "0700"
+
+- name: Rapatrier la commande join vers la machine de contrôle
+  fetch:
+    src: /tmp/kubeadm_join_command.sh
+    dest: "{{ join_command_local_path }}"
+    flat: yes

@@ -1,0 +1,20 @@
+---
+# Installation calico 
+
+- name: Appliquer le manifeste Calico
+  command: kubectl apply -f {{ calico_manifest_url }}
+  environment:
+    KUBECONFIG: "{{ ansible_env.HOME }}/.kube/config"
+  register: calico_apply
+  changed_when: "'unchanged' not in calico_apply.stdout"
+
+- name: Attendre que tous les nœuds soient Ready
+  command: kubectl get nodes
+  environment:
+    KUBECONFIG: "{{ ansible_env.HOME }}/.kube/config"
+  register: get_nodes
+  changed_when: false
+
+- name: Afficher l'état des nœuds
+  debug:
+    var: get_nodes.stdout_lines

@@ -1,0 +1,97 @@
+---
+
+- name: Télécharger l'archive containerd
+  get_url:
+    url: "https://github.com/containerd/containerd/releases/download/v{{ containerd_version }}/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
+    dest: "/tmp/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
+    mode: "0644"
+
+- name: Extraire containerd dans /usr/local
+  unarchive:
+    src: "/tmp/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
+    dest: /usr/local
+    remote_src: yes
+
+- name: Télécharger runc
+  get_url:
+    url: "https://github.com/opencontainers/runc/releases/download/v{{ runc_version }}/runc.amd64"
+    dest: "/tmp/runc.amd64"
+    mode: "0755"
+
+- name: Installer runc
+  copy:
+    src: "/tmp/runc.amd64"
+    dest: /usr/local/sbin/runc
+    mode: "0755"
+    remote_src: yes
+
+- name: Nettoyer les archives temporaires (containerd/runc)
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "/tmp/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
+    - "/tmp/runc.amd64"
+
+- name: Créer le répertoire de configuration containerd
+  file:
+    path: /etc/containerd
+    state: directory
+    mode: "0755"
+
+- name: Générer la configuration par défaut de containerd
+  command: containerd config default
+  register: containerd_default_config
+  changed_when: false
+
+- name: Écrire la configuration containerd
+  copy:
+    content: "{{ containerd_default_config.stdout }}"
+    dest: /etc/containerd/config.toml
+    mode: "0644"
+  notify: "Redémarrer containerd"
+
+- name: Activer SystemdCgroup dans la configuration containerd
+  replace:
+    path: /etc/containerd/config.toml
+    regexp: 'SystemdCgroup = false'
+    replace: 'SystemdCgroup = true'
+  notify: "Redémarrer containerd"
+
+- name: Installer le fichier de service systemd containerd
+  get_url:
+    url: https://raw.githubusercontent.com/containerd/cri/master/contrib/systemd-units/containerd.service
+    dest: /etc/systemd/system/containerd.service
+    mode: "0644"
+  notify:
+    - "Recharger systemd"
+    - "Redémarrer containerd"
+
+- name: Démarrer et activer containerd (si pas déjà actif)
+  systemd:
+    name: containerd
+    state: started
+    enabled: yes
+
+- name: Télécharger les plugins CNI
+  get_url:
+    url: "https://github.com/containernetworking/plugins/releases/download/v{{ cni_plugins_version }}/cni-plugins-linux-amd64-v{{ cni_plugins_version }}.tgz"
+    dest: "/tmp/cni-plugins-amd64-v{{ cni_plugins_version }}.tgz"
+    mode: "0644"
+
+- name: Créer le répertoire des plugins CNI
+  file:
+    path: /opt/cni/bin
+    state: directory
+    mode: "0755"
+
+- name: Extraire les plugins CNI
+  unarchive:
+    src: "/tmp/cni-plugins-amd64-v{{ cni_plugins_version }}.tgz"
+    dest: /opt/cni/bin
+    remote_src: yes
+
+- name: Nettoyer l'archive CNI
+  file:
+    path: "/tmp/cni-plugins-amd64-v{{ cni_plugins_version }}.tgz"
+    state: absent
