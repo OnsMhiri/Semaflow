@@ -1,0 +1,14 @@
+---
+# GitLab deployment variables
+
+# GitLab CE
+gitlab_root_password: "Ons*12345678"
+gitlab_pat_name: "pipeline-token"
+gitlab_pat_scopes: "api"
+
+# GitLab Runner (Helm)
+gitlab_runner_namespace: "gitlab-runner"
+gitlab_runner_description: "k8s-runner"
+gitlab_runner_tags: "k8s,deploy"
+gitlab_runner_helm_repo_name: "gitlab"
+gitlab_runner_helm_repo_url: "https://charts.gitlab.io"

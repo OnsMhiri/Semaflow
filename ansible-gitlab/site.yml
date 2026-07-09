@@ -1,0 +1,14 @@
+---
+# Playbook - GitLab CE and GitLab Runner Deployment
+
+- name: Install GitLab CE natively
+  hosts: gitlab_node
+  become: yes
+  roles:
+    - gitlab_ce
+
+- name: Install GitLab Runner via Helm
+  hosts: control_plane
+  become: yes
+  roles:
+    - gitlab_runner

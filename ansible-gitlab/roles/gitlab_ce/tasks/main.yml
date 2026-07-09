@@ -1,0 +1,91 @@
+---
+# Install GitLab CE natively on worker1
+
+- name: Extend LVM logical volume (if applicable)
+  command: lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv
+  ignore_errors: yes
+  register: lvextend_result
+
+- name: Resize filesystem (if LVM was extended)
+  command: resize2fs /dev/mapper/ubuntu--vg-ubuntu--lv
+  when: lvextend_result.rc == 0
+  ignore_errors: yes
+
+- name: Install required packages
+  apt:
+    name:
+      - curl
+      - openssh-server
+      - ca-certificates
+      - tzdata
+      - perl
+    state: present
+    update_cache: yes
+
+- name: Download GitLab repository installation script
+  get_url:
+    url: https://packages.gitlab.com/install/repositories/gitlab/gitlab-ce/script.deb.sh
+    dest: /tmp/gitlab_script.deb.sh
+    mode: '0700'
+
+- name: Execute GitLab repository installation script
+  command: bash /tmp/gitlab_script.deb.sh
+  args:
+    creates: /etc/apt/sources.list.d/gitlab_gitlab-ce.list
+
+- name: Install GitLab CE package
+  apt:
+    name: gitlab-ce
+    state: present
+  environment:
+    EXTERNAL_URL: "http://{{ ansible_host }}"
+
+- name: Ensure GitLab services are started
+  command: gitlab-ctl status
+  changed_when: false
+
+- name: Check if root password is set (by trying to use it)
+  # A simple check could be complicated, so we'll just run the script
+  # We use rails runner. Since it's idempotent in terms of setting password, it's ok.
+  # We should probably run it if we don't have the token saved yet.
+  stat:
+    path: /etc/gitlab/ansible_token.txt
+  register: token_file
+
+- name: Set GitLab root password
+  shell: |
+    gitlab-rails runner "
+    user = User.find_by_username('root')
+    user.password = '{{ gitlab_root_password }}'
+    user.password_confirmation = '{{ gitlab_root_password }}'
+    user.save!
+    "
+  when: not token_file.stat.exists
+
+- name: Create Personal Access Token for Runner Registration
+  shell: |
+    gitlab-rails runner "
+    existing = PersonalAccessToken.find_by(name: '{{ gitlab_pat_name }}')
+    existing.destroy! if existing
+    token = User.find_by_username('root').personal_access_tokens.create!(
+      name: '{{ gitlab_pat_name }}',
+      scopes: ['{{ gitlab_pat_scopes }}'],
+      expires_at: 365.days.from_now
+    )
+    puts token.token
+    "
+  register: gitlab_token_output
+  when: not token_file.stat.exists
+
+- name: Save token to file
+  copy:
+    content: "{{ gitlab_token_output.stdout_lines[-1] }}"
+    dest: /etc/gitlab/ansible_token.txt
+    mode: '0600'
+  when: not token_file.stat.exists
+
+- name: Fetch token to controller
+  fetch:
+    src: /etc/gitlab/ansible_token.txt
+    dest: /tmp/gitlab_pat_token.txt
+    flat: yes

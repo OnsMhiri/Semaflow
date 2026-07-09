@@ -73,7 +73,7 @@
       - "============================================"
       - "ArgoCD is deployed!"
       - "============================================"
-      - "URL:      http://{{ hostvars[groups['workers'][0]]['ansible_host'] }}:{{ argocd_nodeport }}"
+      - "URL:      http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ argocd_nodeport }}"
       - "Username: admin"
       - "Password: {{ argocd_admin_password.stdout }}"
       - "============================================"

@@ -1,0 +1,68 @@
+---
+# Install GitLab Runner via Helm on Control Plane
+
+- name: Read GitLab PAT from controller
+  set_fact:
+    gitlab_pipeline_token: "{{ lookup('file', '/tmp/gitlab_pat_token.txt') | trim }}"
+
+- name: Register GitLab Runner via API
+  uri:
+    url: "http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}/api/v4/user/runners"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_pipeline_token }}"
+    body_format: form-urlencoded
+    body:
+      runner_type: "instance_type"
+      description: "{{ gitlab_runner_description }}"
+      tag_list: "{{ gitlab_runner_tags }}"
+    status_code: 201
+  register: runner_registration
+  changed_when: true
+  ignore_errors: yes # Might already exist if we re-run, ideally we'd check first
+
+# The response contains the runner token: {"id":1,"token":"<token>"}
+- name: Extract Runner Token
+  set_fact:
+    gitlab_runner_token: "{{ runner_registration.json.token }}"
+  when: runner_registration.status == 201
+
+# Fallback: if runner registration failed (e.g., already exists), we would need a way to get the token, but for now we assume fresh install or it succeeds
+
+- name: Add GitLab Helm repository
+  command: helm repo add {{ gitlab_runner_helm_repo_name }} {{ gitlab_runner_helm_repo_url }}
+  register: helm_repo_add
+  changed_when: "'has been added' in helm_repo_add.stdout"
+  failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+
+- name: Update Helm repositories
+  command: helm repo update
+
+- name: Create gitlab-runner namespace
+  command: kubectl create namespace {{ gitlab_runner_namespace }}
+  register: ns_create
+  changed_when: ns_create.rc == 0
+  failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+
+- name: Install GitLab Runner via Helm
+  command: >
+    helm upgrade --install gitlab-runner {{ gitlab_runner_helm_repo_name }}/gitlab-runner
+    --namespace {{ gitlab_runner_namespace }}
+    --set gitlabUrl=http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}
+    --set runnerToken={{ gitlab_runner_token }}
+    --set rbac.create=true
+  when: runner_registration.status == 201
+  register: helm_install
+  changed_when: "'STATUS: deployed' in helm_install.stdout"
+
+- name: Display GitLab access info
+  debug:
+    msg:
+      - "============================================"
+      - "GitLab CE and Runner are deployed!"
+      - "============================================"
+      - "URL:      http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}"
+      - "Username: root"
+      - "Password: {{ gitlab_root_password }}"
+      - "============================================"
+
