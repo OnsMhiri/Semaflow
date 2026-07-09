@@ -173,15 +173,19 @@ cd ansible-sonarqube   && ansible-playbook site.yml    # Code quality
 
 ## Tools Overview
 
-| Tool | Purpose | Port |
-|------|---------|------|
-| **Kubernetes** | Container orchestration | 6443 |
-| **Longhorn** | Distributed block storage for K8s | 80 |
-| **ArgoCD** | GitOps continuous deployment | 443 |
-| **Grafana** | Dashboards & visualization | 3000 |
-| **Prometheus** | Metrics collection & alerting | 9090 |
-| **SonarQube** | Static code analysis | 9000 |
-| **Semantic Release** | Automated versioning & changelog | — |
+All web interfaces (UIs) for the tools below will be exposed via **NodePort** services. This means you can access them using the IP of *any* worker node in the cluster followed by the specific NodePort assigned to that tool (e.g., `http://10.110.188.93:<NodePort>`).
+
+| Tool | Purpose | Default Internal Port | Planned NodePort Range |
+|------|---------|-----------------------|------------------------|
+| **Kubernetes API** | Cluster orchestration | 6443 | N/A (Access via kubectl) |
+| **Longhorn** | Distributed block storage for K8s | 80 (UI) | 30000 - 32767 |
+| **ArgoCD** | GitOps continuous deployment | 443 (UI) | 30000 - 32767 |
+| **Grafana** | Dashboards & visualization | 3000 (UI) | 30000 - 32767 |
+| **Prometheus** | Metrics collection & alerting | 9090 (UI) | 30000 - 32767 |
+| **SonarQube** | Static code analysis | 9000 (UI) | 30000 - 32767 |
+| **Semantic Release** | Automated versioning & changelog | — | N/A (Pipeline job) |
+
+*(Note: The exact NodePorts will be defined during the installation of each tool's Ansible playbook).*
 
 ---
 
