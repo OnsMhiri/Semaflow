@@ -181,11 +181,30 @@ This runs 7 roles in order:
 
 ### Step 4 — Install Remaining Tools
 
+Each tool is isolated in its own directory for modularity. Execute their respective playbooks to deploy them:
+
+#### 1. Longhorn (Storage) - *Pending*
 ```bash
-cd ../ansible-longhorn    && ansible-playbook site.yml    # Storage
-cd ../ansible-argocd      && ansible-playbook site.yml    # GitOps
-cd ../ansible-monitoring  && ansible-playbook site.yml    # Grafana + Prometheus
-cd ../ansible-sonarqube   && ansible-playbook site.yml    # Code quality
+cd ../ansible-longhorn
+ansible-playbook site.yml
+```
+
+#### 2. SonarQube (Code Quality) - *Completed*
+```bash
+cd ../ansible-sonarqube
+ansible-playbook site.yml
+```
+**Deployment Details:**
+*   **Target Node:** `worker2` (Enforced via Kubernetes `nodeSelector`)
+*   **System Prep:** Automatically configures `vm.max_map_count=262144` on `worker2` for Elasticsearch compatibility.
+*   **Storage:** Uses Longhorn `StorageClass` with a 10Gi PVC.
+*   **Access:** `http://<ANY_WORKER_IP>:30090`
+*   **Default Credentials:** `admin` / `admin`
+
+#### 3. ArgoCD & Monitoring - *Pending*
+```bash
+cd ../ansible-argocd      && ansible-playbook site.yml
+cd ../ansible-monitoring  && ansible-playbook site.yml
 ```
 
 ---
