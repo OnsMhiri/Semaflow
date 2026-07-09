@@ -9,12 +9,13 @@
     - containerd
     - kube_packages
 
-- name: Initialize control-plane and install Calico
+- name: Initialize control-plane and install Calico and Helm
   hosts: control_plane
   become: yes
   roles:
     - control_plane
     - calico
+    - helm
 
 - name: Join workers to the cluster
   hosts: workers

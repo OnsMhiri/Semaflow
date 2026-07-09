@@ -70,6 +70,7 @@ Internship-Devops/
 │   │   ├── kube_packages/    kubeadm, kubelet, kubectl
 │   │   ├── control_plane/    kubeadm init + kubeconfig
 │   │   ├── calico/           CNI network plugin
+│   │   ├── helm/             Helm package manager
 │   │   └── workers/          kubeadm join
 │   └── site.yml
 │
@@ -152,13 +153,14 @@ cd ansible-k8s
 ansible-playbook site.yml
 ```
 
-This runs 6 roles in order:
+This runs 7 roles in order:
 1. **common** → disable swap, load kernel modules, configure sysctl
 2. **containerd** → install containerd + runc + CNI plugins
 3. **kube_packages** → add K8s repo, install kubeadm/kubelet/kubectl
 4. **control_plane** → kubeadm init, configure kubectl, generate join command
 5. **calico** → deploy Calico CNI
-6. **workers** → join worker nodes to the cluster
+6. **helm** → install Helm package manager on master
+7. **workers** → join worker nodes to the cluster
 
 ### Step 3 — Install Remaining Tools
 
