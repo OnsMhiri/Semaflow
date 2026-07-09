@@ -1,0 +1,66 @@
+---
+# Deploy SonarQube on K8s via Helm
+
+- name: Add SonarQube Helm repository
+  command: helm repo add {{ sonarqube_helm_repo_name }} {{ sonarqube_helm_repo_url }}
+  register: helm_repo_add
+  changed_when: "'has been added' in helm_repo_add.stdout"
+  failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+
+- name: Update Helm repositories
+  command: helm repo update
+
+- name: Create sonarqube namespace
+  command: kubectl create namespace {{ sonarqube_namespace }}
+  register: ns_create
+  changed_when: ns_create.rc == 0
+  failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+
+- name: Copy SonarQube Helm values file
+  template:
+    src: sonarqube-values.yaml.j2
+    dest: /tmp/sonarqube-values.yaml
+    mode: "0644"
+
+- name: Install SonarQube via Helm
+  command: >
+    helm upgrade --install {{ sonarqube_helm_release_name }}
+    {{ sonarqube_helm_chart }}
+    -f /tmp/sonarqube-values.yaml
+    --namespace {{ sonarqube_namespace }}
+  register: helm_install
+  changed_when: "'STATUS: deployed' in helm_install.stdout"
+
+- name: Wait for SonarQube pod to be running
+  command: >
+    kubectl get pods -n {{ sonarqube_namespace }}
+    -l app=sonarqube
+    -o jsonpath='{.items[0].status.phase}'
+  register: sonarqube_pod_status
+  retries: 30
+  delay: 10
+  until: sonarqube_pod_status.stdout == "Running"
+  changed_when: false
+  ignore_errors: yes
+
+- name: Get SonarQube pods
+  command: kubectl -n {{ sonarqube_namespace }} get pod -o wide
+  register: sonarqube_pods
+  changed_when: false
+
+- name: Display SonarQube pods
+  debug:
+    var: sonarqube_pods.stdout_lines
+
+- name: Get SonarQube services
+  command: kubectl -n {{ sonarqube_namespace }} get svc
+  register: sonarqube_svc
+  changed_when: false
+
+- name: Display SonarQube services
+  debug:
+    var: sonarqube_svc.stdout_lines
+
+- name: Display SonarQube access URL
+  debug:
+    msg: "SonarQube UI: http://10.110.188.99:{{ sonarqube_nodeport }} | Credentials: admin / admin (change on first login)"

@@ -1,0 +1,16 @@
+---
+# Verify SSH connectivity to all VMs before any installation
+
+- name: Ping all nodes via SSH
+  ping:
+
+- name: Test sudo access
+  command: whoami
+  register: whoami_result
+  changed_when: false
+
+- name: Verify sudo works (must be root)
+  assert:
+    that: whoami_result.stdout == "root"
+    fail_msg: "sudo is not working on {{ inventory_hostname }} — got '{{ whoami_result.stdout }}' instead of 'root'"
+    success_msg: "SSH + sudo OK on {{ inventory_hostname }}"

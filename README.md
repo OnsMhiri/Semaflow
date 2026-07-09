@@ -60,9 +60,15 @@ Step 1          Step 2          Step 3          Step 4          Step 5          
 ```
 Internship-Devops/
 │
+├── inventory/hosts.yml       ← SINGLE SOURCE OF TRUTH for all IPs
+│
+├── ansible-bootstrap/        ← Verifies SSH and system requirements
+│   ├── ansible.cfg
+│   ├── roles/
+│   └── site.yml
+│
 ├── ansible-k8s/              ← Kubernetes cluster (kubeadm + containerd + Calico)
 │   ├── ansible.cfg
-│   ├── inventory/hosts.yml
 │   ├── group_vars/all.yml
 │   ├── roles/
 │   │   ├── common/           System prerequisites (swap, modules, sysctl)
@@ -121,9 +127,9 @@ Before running any playbooks, you must configure the machine that will act as th
    ```
    *Note: If you are not using `root`, replace it with your sudo user.*
 
-### Step 1 — Configure Inventory
+### Step 1 — Configure Global Inventory
 
-Your `ansible-k8s/inventory/hosts.yml` is pre-configured for your CloudStack VMs:
+Edit the **single source of truth** inventory file at the root: `inventory/hosts.yml`
 
 ```yaml
 all:
@@ -146,10 +152,21 @@ all:
     ansible_python_interpreter: /usr/bin/python3
 ```
 
-### Step 2 — Deploy Kubernetes Cluster
+*(Note: All other Ansible folders will automatically use this file. If your IPs change, you only update them here once!)*
+
+### Step 2 — Verify Connectivity (Bootstrap)
+
+Before running any installations, verify that Ansible can connect to all VMs and that they meet the minimum requirements (2 CPUs, 2GB RAM):
 
 ```bash
-cd ansible-k8s
+cd ansible-bootstrap
+ansible-playbook site.yml
+```
+
+### Step 3 — Deploy Kubernetes Cluster
+
+```bash
+cd ../ansible-k8s
 ansible-playbook site.yml
 ```
 
@@ -162,13 +179,13 @@ This runs 7 roles in order:
 6. **helm** → install Helm package manager on master
 7. **workers** → join worker nodes to the cluster
 
-### Step 3 — Install Remaining Tools
+### Step 4 — Install Remaining Tools
 
 ```bash
-cd ansible-longhorn    && ansible-playbook site.yml    # Storage
-cd ansible-argocd      && ansible-playbook site.yml    # GitOps
-cd ansible-monitoring  && ansible-playbook site.yml    # Grafana + Prometheus
-cd ansible-sonarqube   && ansible-playbook site.yml    # Code quality
+cd ../ansible-longhorn    && ansible-playbook site.yml    # Storage
+cd ../ansible-argocd      && ansible-playbook site.yml    # GitOps
+cd ../ansible-monitoring  && ansible-playbook site.yml    # Grafana + Prometheus
+cd ../ansible-sonarqube   && ansible-playbook site.yml    # Code quality
 ```
 
 ---
@@ -197,6 +214,6 @@ All web interfaces (UIs) for the tools below will be exposed via **NodePort** se
 - [ ] `ansible-longhorn` — Longhorn storage
 - [ ] `ansible-argocd` — ArgoCD GitOps
 - [ ] `ansible-monitoring` — Grafana + Prometheus
-- [ ] `ansible-sonarqube` — SonarQube
+- [x] `ansible-sonarqube` — SonarQube
 - [ ] `ansible-semantic-release` — Semantic Release
 - [ ] Platform Web UI

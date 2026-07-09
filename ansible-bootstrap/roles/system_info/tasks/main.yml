@@ -1,0 +1,27 @@
+---
+# Gather and display system info from all nodes
+
+- name: Display node hostname
+  debug:
+    msg: "{{ inventory_hostname }} → {{ ansible_host }} | OS: {{ ansible_distribution }} {{ ansible_distribution_version }} | RAM: {{ ansible_memtotal_mb }}MB | CPUs: {{ ansible_processor_vcpus }}"
+
+- name: Check available disk space
+  command: df -h /
+  register: disk_space
+  changed_when: false
+
+- name: Display disk space
+  debug:
+    var: disk_space.stdout_lines
+
+- name: Verify minimum RAM (2GB required for K8s)
+  assert:
+    that: ansible_memtotal_mb >= 1700
+    fail_msg: "{{ inventory_hostname }} has only {{ ansible_memtotal_mb }}MB RAM — minimum 2GB required for Kubernetes"
+    success_msg: "{{ inventory_hostname }} RAM OK: {{ ansible_memtotal_mb }}MB"
+
+- name: Verify minimum CPUs (2 required for K8s)
+  assert:
+    that: ansible_processor_vcpus >= 2
+    fail_msg: "{{ inventory_hostname }} has only {{ ansible_processor_vcpus }} CPUs — minimum 2 required for Kubernetes"
+    success_msg: "{{ inventory_hostname }} CPUs OK: {{ ansible_processor_vcpus }}"

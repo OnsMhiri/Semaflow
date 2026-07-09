@@ -1,0 +1,15 @@
+---
+# Playbook - Bootstrap: verify connectivity and prepare all nodes
+
+- name: Verify SSH connectivity to all VMs
+  hosts: k8s_cluster
+  become: yes
+  gather_facts: no
+  roles:
+    - connectivity_check
+
+- name: Gather system info from all nodes
+  hosts: k8s_cluster
+  become: yes
+  roles:
+    - system_info

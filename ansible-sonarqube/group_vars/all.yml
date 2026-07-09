@@ -1,0 +1,14 @@
+---
+# SonarQube deployment variables
+
+sonarqube_namespace: "sonarqube"
+sonarqube_nodeport: 30090
+sonarqube_storage_class: "longhorn"
+sonarqube_storage_size: "10Gi"
+sonarqube_monitoring_passcode: "ahmadahmad"
+
+# Helm
+sonarqube_helm_repo_name: "sonarqube"
+sonarqube_helm_repo_url: "https://SonarSource.github.io/helm-chart-sonarqube"
+sonarqube_helm_release_name: "sonarqube"
+sonarqube_helm_chart: "sonarqube/sonarqube"

@@ -1,0 +1,14 @@
+---
+# Playbook - SonarQube deployment on Kubernetes
+
+- name: Prepare worker2 for SonarQube (sysctl config)
+  hosts: sonarqube_node
+  become: yes
+  roles:
+    - prerequisites
+
+- name: Deploy SonarQube via Helm on the control-plane
+  hosts: control_plane
+  become: yes
+  roles:
+    - deploy

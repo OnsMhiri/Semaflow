@@ -1,0 +1,12 @@
+persistence:
+  enabled: true
+  storageClass: "{{ sonarqube_storage_class }}"
+  size: {{ sonarqube_storage_size }}
+service:
+  type: NodePort
+  nodePort: {{ sonarqube_nodeport }}
+monitoringPasscode: "{{ sonarqube_monitoring_passcode }}"
+community:
+  enabled: true
+nodeSelector:
+  role: sonarqube
