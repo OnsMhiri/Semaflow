@@ -1,0 +1,11 @@
+---
+# ArgoCD deployment variables
+
+argocd_namespace: "argocd"
+argocd_nodeport: 31253
+
+# Helm
+argocd_helm_repo_name: "argo"
+argocd_helm_repo_url: "https://argoproj.github.io/argo-helm"
+argocd_helm_release_name: "argocd"
+argocd_helm_chart: "argo/argo-cd"

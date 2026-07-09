@@ -61,6 +61,13 @@
   debug:
     var: sonarqube_svc.stdout_lines
 
-- name: Display SonarQube access URL
+- name: Display SonarQube access info
   debug:
-    msg: "SonarQube UI: http://10.110.188.99:{{ sonarqube_nodeport }} | Credentials: admin / admin (change on first login)"
+    msg:
+      - "============================================"
+      - "SonarQube is deployed!"
+      - "============================================"
+      - "URL:      http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ sonarqube_nodeport }}"
+      - "Username: admin"
+      - "Password: admin (change on first login)"
+      - "============================================"

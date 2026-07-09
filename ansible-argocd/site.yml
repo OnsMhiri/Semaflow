@@ -1,0 +1,14 @@
+---
+# Playbook - ArgoCD deployment on Kubernetes
+
+- name: Prepare control-plane (label worker2 for ArgoCD)
+  hosts: control_plane
+  become: yes
+  roles:
+    - prerequisites
+
+- name: Deploy ArgoCD via Helm on the control-plane
+  hosts: control_plane
+  become: yes
+  roles:
+    - deploy

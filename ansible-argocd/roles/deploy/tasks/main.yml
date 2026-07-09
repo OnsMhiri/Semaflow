@@ -1,0 +1,83 @@
+---
+# Deploy ArgoCD on K8s via Helm
+
+- name: Add ArgoCD Helm repository
+  command: helm repo add {{ argocd_helm_repo_name }} {{ argocd_helm_repo_url }}
+  register: helm_repo_add
+  changed_when: "'has been added' in helm_repo_add.stdout"
+  failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+
+- name: Update Helm repositories
+  command: helm repo update
+
+- name: Create argocd namespace
+  command: kubectl create namespace {{ argocd_namespace }}
+  register: ns_create
+  changed_when: ns_create.rc == 0
+  failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+
+- name: Copy ArgoCD Helm values file
+  template:
+    src: argocd-values.yaml.j2
+    dest: /tmp/argocd-values.yaml
+    mode: "0644"
+
+- name: Install ArgoCD via Helm
+  command: >
+    helm upgrade --install {{ argocd_helm_release_name }}
+    {{ argocd_helm_chart }}
+    -f /tmp/argocd-values.yaml
+    --namespace {{ argocd_namespace }}
+  register: helm_install
+  changed_when: "'STATUS: deployed' in helm_install.stdout"
+
+- name: Wait for ArgoCD server pod to be running
+  command: >
+    kubectl get pods -n {{ argocd_namespace }}
+    -l app.kubernetes.io/name=argocd-server
+    -o jsonpath='{.items[0].status.phase}'
+  register: argocd_pod_status
+  retries: 30
+  delay: 10
+  until: argocd_pod_status.stdout == "Running"
+  changed_when: false
+  ignore_errors: yes
+
+- name: Patch argocd-server service to NodePort with fixed port
+  command: >
+    kubectl patch svc argocd-server -n {{ argocd_namespace }}
+    -p '{"spec": {"type": "NodePort", "ports": [{"port": 443, "nodePort": {{ argocd_nodeport }}, "name": "https"}]}}'
+  register: patch_svc
+  changed_when: "'patched' in patch_svc.stdout"
+
+- name: Get ArgoCD initial admin password
+  shell: >
+    kubectl -n {{ argocd_namespace }} get secret argocd-initial-admin-secret
+    -o jsonpath="{.data.password}" | base64 -d
+  register: argocd_admin_password
+  changed_when: false
+
+- name: Get ArgoCD services
+  command: kubectl get svc argocd-server -n {{ argocd_namespace }}
+  register: argocd_svc
+  changed_when: false
+
+- name: Get all ArgoCD pods
+  command: kubectl -n {{ argocd_namespace }} get pod -o wide
+  register: argocd_pods
+  changed_when: false
+
+- name: Display ArgoCD access info
+  debug:
+    msg:
+      - "============================================"
+      - "ArgoCD is deployed!"
+      - "============================================"
+      - "URL:      http://{{ hostvars[groups['workers'][0]]['ansible_host'] }}:{{ argocd_nodeport }}"
+      - "Username: admin"
+      - "Password: {{ argocd_admin_password.stdout }}"
+      - "============================================"
+
+- name: Display ArgoCD pods
+  debug:
+    var: argocd_pods.stdout_lines

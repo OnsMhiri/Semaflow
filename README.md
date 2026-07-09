@@ -81,9 +81,24 @@ Internship-Devops/
 │   └── site.yml
 │
 ├── ansible-longhorn/         ← Longhorn distributed storage        (TODO)
-├── ansible-argocd/           ← ArgoCD GitOps deployment            (TODO)
+│
+├── ansible-argocd/           ← ArgoCD GitOps deployment
+│   ├── ansible.cfg
+│   ├── group_vars/all.yml
+│   ├── roles/
+│   │   ├── prerequisites/    Label worker2 with role=argocd
+│   │   └── deploy/           Helm install + NodePort patch
+│   └── site.yml
+│
+├── ansible-sonarqube/        ← SonarQube code quality analysis
+│   ├── ansible.cfg
+│   ├── group_vars/all.yml
+│   ├── roles/
+│   │   ├── prerequisites/    sysctl on worker2 + node label
+│   │   └── deploy/           Helm install + verification
+│   └── site.yml
+│
 ├── ansible-monitoring/       ← Grafana + Prometheus monitoring      (TODO)
-├── ansible-sonarqube/        ← SonarQube code quality analysis      (TODO)
 ├── ansible-semantic-release/ ← Semantic versioning & release        (TODO)
 │
 └── README.md                 ← This file
@@ -201,29 +216,41 @@ ansible-playbook site.yml
 *   **Access:** `http://<ANY_WORKER_IP>:30090`
 *   **Default Credentials:** `admin` / `admin`
 
-#### 3. ArgoCD & Monitoring - *Pending*
+#### 3. ArgoCD (GitOps) - *Completed*
 ```bash
-cd ../ansible-argocd      && ansible-playbook site.yml
-cd ../ansible-monitoring  && ansible-playbook site.yml
+cd ../ansible-argocd
+ansible-playbook site.yml
+```
+**Deployment Details:**
+*   **Target Node:** `worker2` (Enforced via Kubernetes `nodeSelector` with label `role=argocd`)
+*   **Service:** Automatically patched from ClusterIP to **NodePort**
+*   **Access:** `http://<WORKER_IP>:<NODEPORT>` (NodePort shown in playbook output)
+*   **Credentials:** `admin` / auto-generated password (printed at end of playbook run)
+
+#### 4. Monitoring (Grafana + Prometheus) - *Pending*
+```bash
+cd ../ansible-monitoring
+ansible-playbook site.yml
 ```
 
 ---
 
-## Tools Overview
+## Tools Overview — NodePort Access
 
-All web interfaces (UIs) for the tools below will be exposed via **NodePort** services. This means you can access them using the IP of *any* worker node in the cluster followed by the specific NodePort assigned to that tool (e.g., `http://10.110.188.93:<NodePort>`).
+All web UIs are exposed via **NodePort** services. Access them at `http://<WORKER_IP>:<NodePort>`.
 
-| Tool | Purpose | Default Internal Port | Planned NodePort Range |
-|------|---------|-----------------------|------------------------|
-| **Kubernetes API** | Cluster orchestration | 6443 | N/A (Access via kubectl) |
-| **Longhorn** | Distributed block storage for K8s | 80 (UI) | 30000 - 32767 |
-| **ArgoCD** | GitOps continuous deployment | 443 (UI) | 30000 - 32767 |
-| **Grafana** | Dashboards & visualization | 3000 (UI) | 30000 - 32767 |
-| **Prometheus** | Metrics collection & alerting | 9090 (UI) | 30000 - 32767 |
-| **SonarQube** | Static code analysis | 9000 (UI) | 30000 - 32767 |
-| **Semantic Release** | Automated versioning & changelog | — | N/A (Pipeline job) |
+| Tool | NodePort | Access URL | Credentials |
+|------|----------|------------|-------------|
+| **ArgoCD** | `30080` | `http://<WORKER_IP>:30080` | `admin` / auto-generated |
+| **SonarQube** | `30090` | `http://<WORKER_IP>:30090` | `admin` / `admin` |
+| **Longhorn** | `30000` | `http://<WORKER_IP>:30000` | No auth |
+| **Grafana** | `30030` | `http://<WORKER_IP>:30030` | `admin` / `admin` |
+| **Prometheus** | `30090` | `http://<WORKER_IP>:30091` | No auth |
 
-*(Note: The exact NodePorts will be defined during the installation of each tool's Ansible playbook).*
+> **Where are these defined?** Each port is a variable in the tool's `group_vars/all.yml`:
+> - `ansible-argocd/group_vars/all.yml` → `argocd_nodeport: 30080`
+> - `ansible-sonarqube/group_vars/all.yml` → `sonarqube_nodeport: 30090`
+> - Future tools will follow the same pattern.
 
 ---
 
@@ -231,7 +258,7 @@ All web interfaces (UIs) for the tools below will be exposed via **NodePort** se
 
 - [x] `ansible-k8s` — Kubernetes cluster deployment
 - [ ] `ansible-longhorn` — Longhorn storage
-- [ ] `ansible-argocd` — ArgoCD GitOps
+- [x] `ansible-argocd` — ArgoCD GitOps
 - [ ] `ansible-monitoring` — Grafana + Prometheus
 - [x] `ansible-sonarqube` — SonarQube
 - [ ] `ansible-semantic-release` — Semantic Release

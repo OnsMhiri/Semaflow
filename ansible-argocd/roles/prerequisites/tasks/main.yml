@@ -1,0 +1,15 @@
+---
+# Label worker2 for ArgoCD scheduling
+
+- name: Label worker2 for ArgoCD scheduling
+  command: kubectl label node worker2 role=argocd --overwrite
+  changed_when: true
+
+- name: Verify label on worker2
+  command: kubectl get nodes --show-labels
+  register: node_labels
+  changed_when: false
+
+- name: Display node labels
+  debug:
+    var: node_labels.stdout_lines
