@@ -1,0 +1,196 @@
+# Internship-Devops
+
+A DevOps platform that automates the full CI/CD pipeline of a project — from infrastructure provisioning to deployment and monitoring.
+
+---
+
+## Objective
+
+Build a platform that:
+1. Prepares infrastructure by installing all required tools on VMs via Ansible
+2. Provides a web interface to manage the cluster, trigger installations, and monitor project state
+
+---
+
+## Architecture
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│                      DevOps Platform (Web UI)                    │
+├──────────┬──────────────┬────────────────────────────────┬───────┤
+│  Tab 1   │    Tab 2     │           Tab 3                │ Tab 4 │
+│  SSH     │  Ansible     │     Tool Installation          │ Repo  │
+│  Config  │  Controller  │  [K8s][Longhorn][ArgoCD]...    │ State │
+└────┬─────┴──────┬───────┴───────────────┬────────────────┴───┬───┘
+     │            │                       │                    │
+     ▼            ▼                       ▼                    ▼
+  Enter VM    Setup Ansible       Select a tool tab         View repo
+  IPs & SSH   on controller       to run its Ansible        status & info
+  credentials                     playbook and view logs
+```
+
+### Platform Tabs
+
+| Tab | Purpose |
+|-----|---------|
+| **SSH Config** | Enter VM IP addresses and SSH credentials to connect to all nodes |
+| **Ansible Controller** | Install and configure Ansible on the controller machine |
+| **Tool Installation** | Contains **sub-tabs for each tool** (K8s, Longhorn, ArgoCD, Grafana, SonarQube, Semantic Release). Each tool's tab allows you to trigger its Ansible playbook and view detailed real-time logs of the installation. |
+| **Repo State & Info** | View repository status, pipeline state, and deployment info |
+
+---
+
+## Tool Installation Pipeline
+
+Each tool has its own Ansible automation folder. They are executed in order:
+
+```
+Step 1          Step 2          Step 3          Step 4          Step 5          Step 6
+┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────┐
+│ K8s      │──▶│ Longhorn │──▶│ ArgoCD   │──▶│ Monitoring│──▶│ SonarQube│──▶│ Semantic │
+│ Cluster  │   │ Storage  │   │ GitOps   │   │ Grafana + │   │ Code     │   │ Release  │
+│          │   │          │   │          │   │ Prometheus│   │ Quality  │   │          │
+└──────────┘   └──────────┘   └──────────┘   └──────────┘   └──────────┘   └──────────┘
+```
+
+---
+
+## Project Structure
+
+```
+Internship-Devops/
+│
+├── ansible-k8s/              ← Kubernetes cluster (kubeadm + containerd + Calico)
+│   ├── ansible.cfg
+│   ├── inventory/hosts.yml
+│   ├── group_vars/all.yml
+│   ├── roles/
+│   │   ├── common/           System prerequisites (swap, modules, sysctl)
+│   │   ├── containerd/       Container runtime + runc + CNI plugins
+│   │   ├── kube_packages/    kubeadm, kubelet, kubectl
+│   │   ├── control_plane/    kubeadm init + kubeconfig
+│   │   ├── calico/           CNI network plugin
+│   │   └── workers/          kubeadm join
+│   └── site.yml
+│
+├── ansible-longhorn/         ← Longhorn distributed storage        (TODO)
+├── ansible-argocd/           ← ArgoCD GitOps deployment            (TODO)
+├── ansible-monitoring/       ← Grafana + Prometheus monitoring      (TODO)
+├── ansible-sonarqube/        ← SonarQube code quality analysis      (TODO)
+├── ansible-semantic-release/ ← Semantic versioning & release        (TODO)
+│
+└── README.md                 ← This file
+```
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- 3 Ubuntu/Debian VMs (1 control plane + 2 workers) provisioned via CloudStack
+- SSH access to all VMs from the controller machine
+
+**Node Allocations & Tools:**
+*   **controlplane** (`10.110.188.91`): Kubernetes Master
+*   **worker1** (`10.110.188.93`): GitLab, Longhorn Replica 1
+*   **worker2** (`10.110.188.99`): SonarQube, ArgoCD, Monitoring (Grafana/Prometheus), Longhorn Replica 2
+
+*(Note: Longhorn requires minimum 2 replicas spread across the workers for high availability)*
+
+### Step 0 — Bootstrap Ansible Controller
+
+Before running any playbooks, you must configure the machine that will act as the Ansible controller (the machine running the deployments).
+
+1. **Install Ansible on the controller:**
+   ```bash
+   sudo apt update
+   sudo apt install -y ansible sshpass
+   ```
+
+2. **Generate SSH key (if you don't have one):**
+   ```bash
+   ssh-keygen -t rsa -b 4096 -f ~/.ssh/id_rsa -N ""
+   ```
+
+3. **Copy SSH key to all VMs:**
+   Replace `<IP>` with the IP of each VM (10.110.188.91, 10.110.188.93, 10.110.188.99) and enter the password when prompted:
+   ```bash
+   ssh-copy-id root@<IP>
+   ```
+   *Note: If you are not using `root`, replace it with your sudo user.*
+
+### Step 1 — Configure Inventory
+
+Your `ansible-k8s/inventory/hosts.yml` is pre-configured for your CloudStack VMs:
+
+```yaml
+all:
+  children:
+    k8s_cluster:
+      children:
+        control_plane:
+          hosts:
+            controlplane:
+              ansible_host: 10.110.188.91
+        workers:
+          hosts:
+            worker1:
+              ansible_host: 10.110.188.93
+            worker2:
+              ansible_host: 10.110.188.99
+  vars:
+    ansible_user: root
+    ansible_ssh_private_key_file: ~/.ssh/id_rsa
+    ansible_python_interpreter: /usr/bin/python3
+```
+
+### Step 2 — Deploy Kubernetes Cluster
+
+```bash
+cd ansible-k8s
+ansible-playbook site.yml
+```
+
+This runs 6 roles in order:
+1. **common** → disable swap, load kernel modules, configure sysctl
+2. **containerd** → install containerd + runc + CNI plugins
+3. **kube_packages** → add K8s repo, install kubeadm/kubelet/kubectl
+4. **control_plane** → kubeadm init, configure kubectl, generate join command
+5. **calico** → deploy Calico CNI
+6. **workers** → join worker nodes to the cluster
+
+### Step 3 — Install Remaining Tools
+
+```bash
+cd ansible-longhorn    && ansible-playbook site.yml    # Storage
+cd ansible-argocd      && ansible-playbook site.yml    # GitOps
+cd ansible-monitoring  && ansible-playbook site.yml    # Grafana + Prometheus
+cd ansible-sonarqube   && ansible-playbook site.yml    # Code quality
+```
+
+---
+
+## Tools Overview
+
+| Tool | Purpose | Port |
+|------|---------|------|
+| **Kubernetes** | Container orchestration | 6443 |
+| **Longhorn** | Distributed block storage for K8s | 80 |
+| **ArgoCD** | GitOps continuous deployment | 443 |
+| **Grafana** | Dashboards & visualization | 3000 |
+| **Prometheus** | Metrics collection & alerting | 9090 |
+| **SonarQube** | Static code analysis | 9000 |
+| **Semantic Release** | Automated versioning & changelog | — |
+
+---
+
+## Status
+
+- [x] `ansible-k8s` — Kubernetes cluster deployment
+- [ ] `ansible-longhorn` — Longhorn storage
+- [ ] `ansible-argocd` — ArgoCD GitOps
+- [ ] `ansible-monitoring` — Grafana + Prometheus
+- [ ] `ansible-sonarqube` — SonarQube
+- [ ] `ansible-semantic-release` — Semantic Release
+- [ ] Platform Web UI

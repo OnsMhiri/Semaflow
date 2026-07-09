@@ -1,33 +1,34 @@
 ---
+# Install kubelet, kubeadm, kubectl from official Kubernetes repo
 
-- name: Créer le répertoire des keyrings apt
+- name: Create apt keyrings directory
   file:
     path: /etc/apt/keyrings
     state: directory
     mode: "0755"
 
-- name: Télécharger la clé GPG du dépôt Kubernetes
+- name: Download Kubernetes GPG key
   get_url:
     url: "https://pkgs.k8s.io/core:/stable:/{{ kubernetes_series }}/deb/Release.key"
     dest: /tmp/kubernetes-release.key
     mode: "0644"
 
-- name: Dé-armurer et installer la clé GPG Kubernetes
+- name: Dearmor and install the GPG key
   shell: "gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg < /tmp/kubernetes-release.key"
   args:
     creates: /etc/apt/keyrings/kubernetes-apt-keyring.gpg
 
-- name: Ajouter le dépôt apt Kubernetes
+- name: Add Kubernetes apt repository
   copy:
     dest: /etc/apt/sources.list.d/kubernetes.list
     content: "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/{{ kubernetes_series }}/deb/ /\n"
     mode: "0644"
 
-- name: Mettre à jour le cache apt après ajout du dépôt
+- name: Update apt cache
   apt:
     update_cache: yes
 
-- name: Installer kubelet, kubeadm et kubectl
+- name: Install kubelet, kubeadm, kubectl
   apt:
     name:
       - kubelet
@@ -35,7 +36,7 @@
       - kubectl
     state: present
 
-- name: Bloquer les mises à jour automatiques (apt-mark hold)
+- name: Hold Kubernetes packages
   dpkg_selections:
     name: "{{ item }}"
     selection: hold
@@ -44,7 +45,7 @@
     - kubeadm
     - kubectl
 
-- name: Démarrer et activer kubelet
+- name: Start and enable kubelet
   systemd:
     name: kubelet
     state: started

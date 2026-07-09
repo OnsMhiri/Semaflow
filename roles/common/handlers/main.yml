@@ -1,4 +1,0 @@
----
-- name: Appliquer les paramètres sysctl
-  command: sysctl --system
-  listen: "Appliquer les paramètres sysctl"

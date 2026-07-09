@@ -1,11 +1,11 @@
 ---
-# Configuration commune pour les nœuds Kubernetes
+# Common prerequisites for all Kubernetes nodes
 
-- name: Mettre à jour le cache apt
+- name: Update apt cache
   apt:
     update_cache: yes
 
-- name: Installer les paquets de base
+- name: Install base packages
   apt:
     name:
       - apt-transport-https
@@ -14,17 +14,17 @@
       - gnupg
     state: present
 
-- name: Désactiver le swap immédiatement
+- name: Disable swap immediately
   command: swapoff -a
   when: ansible_swaptotal_mb > 0
 
-- name: Commenter les entrées swap dans /etc/fstab
+- name: Comment out swap entries in /etc/fstab
   replace:
     path: /etc/fstab
     regexp: '^(\s*[^#\s]+\s+\S+\s+swap\s+.*)$'
     replace: '# \1'
 
-- name: Charger les modules kernel nécessaires (overlay, br_netfilter)
+- name: Persist kernel modules (overlay, br_netfilter)
   copy:
     dest: /etc/modules-load.d/k8s.conf
     content: |
@@ -32,17 +32,17 @@
       br_netfilter
     mode: "0644"
 
-- name: Charger le module overlay
+- name: Load overlay module
   modprobe:
     name: overlay
     state: present
 
-- name: Charger le module br_netfilter
+- name: Load br_netfilter module
   modprobe:
     name: br_netfilter
     state: present
 
-- name: Configurer les paramètres sysctl requis pour Kubernetes
+- name: Configure sysctl parameters for Kubernetes
   copy:
     dest: /etc/sysctl.d/k8s.conf
     content: |
@@ -50,4 +50,4 @@
       net.bridge.bridge-nf-call-ip6tables = 1
       net.ipv4.ip_forward                 = 1
     mode: "0644"
-  notify: "Appliquer les paramètres sysctl"
+  notify: Apply sysctl parameters

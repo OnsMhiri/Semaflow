@@ -1,0 +1,6 @@
+---
+# Handlers for the common role
+
+- name: Apply sysctl parameters
+  command: sysctl --system
+  listen: "Apply sysctl parameters"

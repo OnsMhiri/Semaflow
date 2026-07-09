@@ -1,20 +1,20 @@
 ---
-# Installation calico 
+# Deploy Calico CNI network plugin
 
-- name: Appliquer le manifeste Calico
+- name: Apply Calico manifest
   command: kubectl apply -f {{ calico_manifest_url }}
   environment:
     KUBECONFIG: "{{ ansible_env.HOME }}/.kube/config"
   register: calico_apply
   changed_when: "'unchanged' not in calico_apply.stdout"
 
-- name: Attendre que tous les nœuds soient Ready
+- name: Get node status
   command: kubectl get nodes
   environment:
     KUBECONFIG: "{{ ansible_env.HOME }}/.kube/config"
   register: get_nodes
   changed_when: false
 
-- name: Afficher l'état des nœuds
+- name: Display node status
   debug:
     var: get_nodes.stdout_lines
