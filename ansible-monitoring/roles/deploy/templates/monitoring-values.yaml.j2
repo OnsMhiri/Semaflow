@@ -1,0 +1,15 @@
+prometheus:
+  prometheusSpec:
+    nodeSelector:
+      role: monitoring
+    service:
+      type: NodePort
+      nodePort: {{ prometheus_nodeport }}
+
+grafana:
+  nodeSelector:
+    role: monitoring
+  service:
+    type: NodePort
+    nodePort: {{ grafana_nodeport }}
+  adminPassword: "admin"

@@ -1,6 +1,4 @@
 ---
-# Deploy SonarQube on K8s via Helm
-
 - name: Add SonarQube Helm repository
   command: helm repo add {{ sonarqube_helm_repo_name }} {{ sonarqube_helm_repo_url }}
   register: helm_repo_add

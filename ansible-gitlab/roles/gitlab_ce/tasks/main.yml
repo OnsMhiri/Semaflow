@@ -1,12 +1,10 @@
 ---
-# Install GitLab CE natively on worker1
-
-- name: Extend LVM logical volume (if applicable)
+- name: Extend LVM logical volume
   command: lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv
   ignore_errors: yes
   register: lvextend_result
 
-- name: Resize filesystem (if LVM was extended)
+- name: Resize filesystem
   command: resize2fs /dev/mapper/ubuntu--vg-ubuntu--lv
   when: lvextend_result.rc == 0
   ignore_errors: yes
@@ -22,32 +20,29 @@
     state: present
     update_cache: yes
 
-- name: Download GitLab repository installation script
+- name: Download GitLab repository script
   get_url:
     url: https://packages.gitlab.com/install/repositories/gitlab/gitlab-ce/script.deb.sh
     dest: /tmp/gitlab_script.deb.sh
     mode: '0700'
 
-- name: Execute GitLab repository installation script
+- name: Execute GitLab repository script
   command: bash /tmp/gitlab_script.deb.sh
   args:
     creates: /etc/apt/sources.list.d/gitlab_gitlab-ce.list
 
-- name: Install GitLab CE package
+- name: Install GitLab CE
   apt:
     name: gitlab-ce
     state: present
   environment:
     EXTERNAL_URL: "http://{{ ansible_host }}"
 
-- name: Ensure GitLab services are started
+- name: Verify GitLab services
   command: gitlab-ctl status
   changed_when: false
 
-- name: Check if root password is set (by trying to use it)
-  # A simple check could be complicated, so we'll just run the script
-  # We use rails runner. Since it's idempotent in terms of setting password, it's ok.
-  # We should probably run it if we don't have the token saved yet.
+- name: Check if token already exists
   stat:
     path: /etc/gitlab/ansible_token.txt
   register: token_file
@@ -62,7 +57,7 @@
     "
   when: not token_file.stat.exists
 
-- name: Create Personal Access Token for Runner Registration
+- name: Create Personal Access Token
   shell: |
     gitlab-rails runner "
     existing = PersonalAccessToken.find_by(name: '{{ gitlab_pat_name }}')

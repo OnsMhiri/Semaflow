@@ -97,7 +97,7 @@ Deploy the remaining stack. Each folder contains a detailed `README.md` explaini
 *   `cd ../ansible-longhorn && ansible-playbook site.yml` *(Pending)*
 *   `cd ../ansible-gitlab && ansible-playbook site.yml` **(Completed)**
 *   `cd ../ansible-argocd && ansible-playbook site.yml` **(Completed)**
-*   `cd ../ansible-monitoring && ansible-playbook site.yml` *(Pending)*
+*   `cd ../ansible-monitoring && ansible-playbook site.yml` **(Completed)**
 *   `cd ../ansible-sonarqube && ansible-playbook site.yml` **(Completed)**
 
 ---
@@ -112,8 +112,8 @@ All web UIs are exposed via **NodePort** services (except GitLab, which is nativ
 | **ArgoCD** | `31253` | `http://10.110.188.99:31253` | `admin` / *(auto-generated)* |
 | **SonarQube** | `30090` | `http://10.110.188.99:30090` | `admin` / `admin` |
 | **Longhorn** | `30000` | `http://<WORKER_IP>:30000` | *No auth* |
-| **Grafana** | `30030` | `http://<WORKER_IP>:30030` | `admin` / `admin` |
-| **Prometheus**| `30091` | `http://<WORKER_IP>:30091` | *No auth* |
+| **Grafana** | `30030` | `http://10.110.188.99:30030` | `admin` / `admin` |
+| **Prometheus**| `30091` | `http://10.110.188.99:30091` | *No auth* |
 
 > *Note: All generated passwords and connection details are automatically saved on the control plane under `/etc/devops-platform/` during installation.*
 

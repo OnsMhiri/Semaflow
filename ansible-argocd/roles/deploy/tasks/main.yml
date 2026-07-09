@@ -1,6 +1,4 @@
 ---
-# Deploy ArgoCD on K8s via Helm
-
 - name: Add ArgoCD Helm repository
   command: helm repo add {{ argocd_helm_repo_name }} {{ argocd_helm_repo_url }}
   register: helm_repo_add
@@ -43,7 +41,7 @@
   changed_when: false
   ignore_errors: yes
 
-- name: Patch argocd-server service to NodePort with fixed port
+- name: Patch argocd-server service to NodePort
   command: >
     kubectl patch svc argocd-server -n {{ argocd_namespace }}
     -p '{"spec": {"type": "NodePort", "ports": [{"port": 443, "nodePort": {{ argocd_nodeport }}, "name": "https"}]}}'
@@ -55,11 +53,6 @@
     kubectl -n {{ argocd_namespace }} get secret argocd-initial-admin-secret
     -o jsonpath="{.data.password}" | base64 -d
   register: argocd_admin_password
-  changed_when: false
-
-- name: Get ArgoCD services
-  command: kubectl get svc argocd-server -n {{ argocd_namespace }}
-  register: argocd_svc
   changed_when: false
 
 - name: Get all ArgoCD pods

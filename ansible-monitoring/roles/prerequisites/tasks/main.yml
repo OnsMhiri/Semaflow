@@ -1,0 +1,4 @@
+---
+- name: Label worker2 for monitoring
+  command: kubectl label node worker2 role=monitoring --overwrite
+  changed_when: true

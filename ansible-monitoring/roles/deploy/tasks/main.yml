@@ -1,0 +1,71 @@
+---
+- name: Add Prometheus Community Helm repository
+  command: helm repo add {{ monitoring_helm_repo_name }} {{ monitoring_helm_repo_url }}
+  register: helm_repo_add
+  changed_when: "'has been added' in helm_repo_add.stdout"
+  failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+
+- name: Update Helm repositories
+  command: helm repo update
+
+- name: Create monitoring namespace
+  command: kubectl create namespace {{ monitoring_namespace }}
+  register: ns_create
+  changed_when: ns_create.rc == 0
+  failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+
+- name: Copy monitoring Helm values file
+  template:
+    src: monitoring-values.yaml.j2
+    dest: /tmp/monitoring-values.yaml
+    mode: "0644"
+
+- name: Install kube-prometheus-stack via Helm
+  command: >
+    helm upgrade --install {{ monitoring_helm_release_name }}
+    {{ monitoring_helm_chart }}
+    -f /tmp/monitoring-values.yaml
+    --namespace {{ monitoring_namespace }}
+  register: helm_install
+  changed_when: "'STATUS: deployed' in helm_install.stdout"
+
+- name: Wait for Grafana pod to be running
+  command: >
+    kubectl get pods -n {{ monitoring_namespace }}
+    -l app.kubernetes.io/name=grafana
+    -o jsonpath='{.items[0].status.phase}'
+  register: grafana_pod_status
+  retries: 30
+  delay: 10
+  until: grafana_pod_status.stdout == "Running"
+  changed_when: false
+  ignore_errors: yes
+
+- name: Get monitoring pods
+  command: kubectl -n {{ monitoring_namespace }} get pod -o wide
+  register: monitoring_pods
+  changed_when: false
+
+- name: Display monitoring pods
+  debug:
+    var: monitoring_pods.stdout_lines
+
+- name: Get monitoring services
+  command: kubectl -n {{ monitoring_namespace }} get svc
+  register: monitoring_svc
+  changed_when: false
+
+- name: Display monitoring services
+  debug:
+    var: monitoring_svc.stdout_lines
+
+- name: Display monitoring access info
+  debug:
+    msg:
+      - "============================================"
+      - "Monitoring stack is deployed!"
+      - "============================================"
+      - "Grafana:    http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ grafana_nodeport }}"
+      - "Prometheus: http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ prometheus_nodeport }}"
+      - "Grafana credentials: admin / admin"
+      - "============================================"

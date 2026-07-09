@@ -1,0 +1,12 @@
+---
+- name: Label worker2 for monitoring
+  hosts: control_plane
+  become: yes
+  roles:
+    - prerequisites
+
+- name: Deploy Prometheus & Grafana via Helm
+  hosts: control_plane
+  become: yes
+  roles:
+    - deploy
