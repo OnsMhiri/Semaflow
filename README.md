@@ -94,7 +94,7 @@ cd ../ansible-k8s && ansible-playbook site.yml
 ### Step 4: Install CI/CD Tools
 Deploy the remaining stack. Each folder contains a detailed `README.md` explaining its specific logic.
 
-*   `cd ../ansible-longhorn && ansible-playbook site.yml` *(Pending)*
+*   `cd ../ansible-longhorn && ansible-playbook site.yml` *(Completed)*
 *   `cd ../ansible-gitlab && ansible-playbook site.yml` **(Completed)**
 *   `cd ../ansible-argocd && ansible-playbook site.yml` **(Completed)**
 *   `cd ../ansible-monitoring && ansible-playbook site.yml` **(Completed)**
@@ -132,5 +132,4 @@ Internship-Devops/
 ├── ansible-argocd/           ← 5. ArgoCD GitOps deployment
 ├── ansible-monitoring/       ← 6. Grafana + Prometheus monitoring
 ├── ansible-sonarqube/        ← 7. SonarQube code quality analysis
-└── ansible-semantic-release/ ← 8. Semantic versioning & release pipeline
 ```

@@ -1,0 +1,110 @@
+---
+- name: Add Longhorn Helm repository
+  command: helm repo add {{ longhorn_helm_repo_name }} {{ longhorn_helm_repo_url }}
+  register: helm_repo_add
+  changed_when: "'has been added' in helm_repo_add.stdout"
+  failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+
+- name: Update Helm repositories
+  command: helm repo update
+
+- name: Create longhorn-system namespace
+  command: kubectl create namespace {{ longhorn_namespace }}
+  register: ns_create
+  changed_when: ns_create.rc == 0
+  failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+
+- name: Install/upgrade Longhorn via Helm
+  command: >
+    helm upgrade --install {{ longhorn_helm_release_name }}
+    {{ longhorn_helm_chart }}
+    --namespace {{ longhorn_namespace }}
+    --set defaultSettings.defaultReplicaCount={{ longhorn_replica_count }}
+    --set persistence.defaultClassReplicaCount={{ longhorn_replica_count }}
+  register: helm_install
+  changed_when: "'STATUS: deployed' in helm_install.stdout"
+
+- name: Wait for Longhorn manager pods to be running
+  command: >
+    kubectl -n {{ longhorn_namespace }} get pods
+    -l app=longhorn-manager
+    -o jsonpath='{.items[*].status.phase}'
+  register: longhorn_pods_status
+  retries: 30
+  delay: 10
+  until: longhorn_pods_status.stdout != "" and 'Running' in longhorn_pods_status.stdout and 'Pending' not in longhorn_pods_status.stdout
+  changed_when: false
+  ignore_errors: yes
+
+- name: Get all Longhorn pods
+  command: kubectl -n {{ longhorn_namespace }} get pods -o wide
+  register: longhorn_pods
+  changed_when: false
+
+- name: Display Longhorn pods
+  debug:
+    var: longhorn_pods.stdout_lines
+
+- name: Patch longhorn-frontend service to NodePort
+  command: >
+    kubectl -n {{ longhorn_namespace }} patch svc {{ longhorn_frontend_svc }}
+    -p '{"spec": {"type": "NodePort", "ports": [{"port": 80, "nodePort": {{ longhorn_nodeport }}}]}}'
+  register: patch_svc
+  changed_when: "'patched' in patch_svc.stdout"
+
+- name: Get longhorn-frontend service info
+  command: kubectl -n {{ longhorn_namespace }} get svc {{ longhorn_frontend_svc }}
+  register: frontend_svc
+  changed_when: false
+
+- name: Verify configured replica count on the longhorn StorageClass
+  command: >
+    kubectl get storageclass longhorn
+    -o jsonpath='{.parameters.numberOfReplicas}'
+  register: sc_replicas
+  changed_when: false
+
+- name: Copy test PVC manifest
+  template:
+    src: longhorn-test-pvc.yaml.j2
+    dest: /tmp/longhorn-test-pvc.yaml
+    mode: "0644"
+
+- name: Create a test PVC to validate the StorageClass
+  command: kubectl apply -f /tmp/longhorn-test-pvc.yaml
+  register: pvc_create
+  changed_when: "'created' in pvc_create.stdout"
+
+- name: Wait for the test PVC to be Bound
+  command: >
+    kubectl get pvc {{ longhorn_test_pvc_name }}
+    -o jsonpath='{.status.phase}'
+  register: pvc_status
+  retries: 12
+  delay: 5
+  until: pvc_status.stdout == "Bound"
+  changed_when: false
+  ignore_errors: yes
+
+- name: Get test PVC details
+  command: kubectl get pvc {{ longhorn_test_pvc_name }}
+  register: pvc_get
+  changed_when: false
+
+- name: Delete the test PVC
+  command: kubectl delete pvc {{ longhorn_test_pvc_name }}
+  register: pvc_delete
+  changed_when: "'deleted' in pvc_delete.stdout"
+
+- name: Display Longhorn access info
+  debug:
+    msg:
+      - "============================================"
+      - "Longhorn is deployed!"
+      - "============================================"
+      - "Namespace:        {{ longhorn_namespace }}"
+      - "Configured replicas (StorageClass): {{ sc_replicas.stdout }}"
+      - "Service:          {{ frontend_svc.stdout_lines }}"
+      - "UI URL:           http://{{ hostvars[groups['control_plane'][0]]['ansible_host'] }}:{{ longhorn_nodeport }}"
+      - "Test PVC result:  {{ pvc_status.stdout | default('unknown') }}"
+      - "============================================"

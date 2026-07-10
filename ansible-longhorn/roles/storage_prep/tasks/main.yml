@@ -1,0 +1,60 @@
+---
+# Prepare each worker node's extra block device for Longhorn
+
+- name: Show block devices (diagnostic)
+  command: lsblk
+  register: lsblk_out
+  changed_when: false
+
+- name: Display block devices
+  debug:
+    var: lsblk_out.stdout_lines
+
+- name: Install open-iscsi and nfs-common
+  apt:
+    name:
+      - open-iscsi
+      - nfs-common
+    state: present
+    update_cache: yes
+
+- name: Enable and start iscsid service
+  systemd:
+    name: iscsid
+    enabled: yes
+    state: started
+
+- name: Check current filesystem on the Longhorn disk
+  command: "blkid -o value -s TYPE {{ longhorn_disk_device }}"
+  register: longhorn_disk_fs
+  changed_when: false
+  failed_when: false
+
+- name: Format the Longhorn disk with {{ longhorn_fs_type }} (only if not already formatted)
+  filesystem:
+    fstype: "{{ longhorn_fs_type }}"
+    dev: "{{ longhorn_disk_device }}"
+  when: longhorn_disk_fs.stdout | trim == ""
+
+- name: Create Longhorn mount directory
+  file:
+    path: "{{ longhorn_mount_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Mount the Longhorn disk and persist in /etc/fstab
+  mount:
+    path: "{{ longhorn_mount_dir }}"
+    src: "{{ longhorn_disk_device }}"
+    fstype: "{{ longhorn_fs_type }}"
+    opts: defaults
+    state: mounted
+
+- name: Verify the mount
+  command: "findmnt {{ longhorn_mount_dir }}"
+  register: findmnt_out
+  changed_when: false
+
+- name: Display mount status
+  debug:
+    var: findmnt_out.stdout_lines

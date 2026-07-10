@@ -1,0 +1,14 @@
+---
+# Playbook - Longhorn distributed storage deployment
+
+- name: Prepare block storage on worker nodes
+  hosts: workers
+  become: yes
+  roles:
+    - storage_prep
+
+- name: Deploy Longhorn via Helm on the control-plane
+  hosts: control_plane
+  become: yes
+  roles:
+    - deploy
