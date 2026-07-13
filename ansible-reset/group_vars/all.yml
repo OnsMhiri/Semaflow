@@ -1,0 +1,22 @@
+---
+# Reset variables
+
+# Kubernetes
+kubeconfig_path: /etc/kubernetes
+cni_config_path: /etc/cni
+containerd_config_path: /etc/containerd
+containerd_data_path: /var/lib/containerd
+kubelet_data_path: /var/lib/kubelet
+etcd_data_path: /var/lib/etcd
+
+# GitLab CE
+gitlab_config_path: /etc/gitlab
+gitlab_data_path: /var/opt/gitlab
+gitlab_log_path: /var/log/gitlab
+
+# Longhorn
+longhorn_mount_path: /var/lib/longhorn
+longhorn_disk_device: "/dev/vdb"
+
+# Helm
+helm_bin: /usr/local/bin/helm

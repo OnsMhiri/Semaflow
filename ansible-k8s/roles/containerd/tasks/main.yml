@@ -59,6 +59,41 @@
     replace: 'SystemdCgroup = true'
   notify: Restart containerd
 
+# ---- Insecure Registry — GitLab Container Registry over HTTP ----
+# containerd 2.x uses the certs.d directory approach
+
+- name: Set registry config_path in containerd config
+  replace:
+    path: /etc/containerd/config.toml
+    regexp: 'config_path = ""'
+    replace: 'config_path = "/etc/containerd/certs.d"'
+  notify: Restart containerd
+
+- name: Create containerd certs.d root directory
+  file:
+    path: /etc/containerd/certs.d
+    state: directory
+    mode: "0755"
+
+- name: Create registry directory for GitLab registry
+  file:
+    path: "/etc/containerd/certs.d/{{ gitlab_registry_host }}:{{ gitlab_registry_port }}"
+    state: directory
+    mode: "0755"
+
+- name: Write hosts.toml — allow insecure HTTP for GitLab registry
+  copy:
+    dest: "/etc/containerd/certs.d/{{ gitlab_registry_host }}:{{ gitlab_registry_port }}/hosts.toml"
+    content: |
+      server = "http://{{ gitlab_registry_host }}:{{ gitlab_registry_port }}"
+
+      [host."http://{{ gitlab_registry_host }}:{{ gitlab_registry_port }}"]
+        capabilities = ["pull", "resolve", "push"]
+        skip_verify = true
+    mode: "0644"
+  notify: Restart containerd
+
+
 - name: Install containerd systemd service
   get_url:
     url: https://raw.githubusercontent.com/containerd/containerd/main/containerd.service

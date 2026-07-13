@@ -18,3 +18,8 @@ calico_manifest_url: "https://raw.githubusercontent.com/projectcalico/calico/v3.
 # ---- Join Command ----
 # Local path (on Ansible controller) to store the kubeadm join command
 join_command_local_path: "/tmp/kubeadm_join_command.sh"
+
+# ---- GitLab Container Registry (insecure HTTP) ----
+# worker1 IP — must match inventory/hosts.yml
+gitlab_registry_host: "10.110.188.93"
+gitlab_registry_port: 5050

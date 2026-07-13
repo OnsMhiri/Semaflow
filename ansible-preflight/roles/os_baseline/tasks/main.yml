@@ -1,0 +1,61 @@
+---
+# OS baseline preparation for all VMs
+# Runs on: controlplane, worker1, worker2
+
+- name: Update apt cache and upgrade packages
+  apt:
+    update_cache: yes
+    upgrade: dist
+    cache_valid_time: 3600
+
+- name: Install essential base packages
+  apt:
+    name:
+      - python3
+      - python3-pip
+      - curl
+      - wget
+      - gnupg
+      - ca-certificates
+      - apt-transport-https
+      - lsb-release
+      - "{{ ntp_package }}"
+      - net-tools
+      - htop
+      - vim
+    state: present
+
+- name: Enable and start NTP (chrony)
+  systemd:
+    name: "{{ ntp_package }}"
+    enabled: yes
+    state: started
+
+- name: Set system timezone
+  timezone:
+    name: "{{ timezone }}"
+
+- name: Set hostname from inventory
+  hostname:
+    name: "{{ inventory_hostname }}"
+
+- name: Harden SSH — disable password authentication
+  lineinfile:
+    path: "{{ ssh_config_path }}"
+    regexp: '^#?PasswordAuthentication'
+    line: 'PasswordAuthentication no'
+    state: present
+  notify: Restart SSH
+
+- name: Harden SSH — disable root login via password
+  lineinfile:
+    path: "{{ ssh_config_path }}"
+    regexp: '^#?PermitRootLogin'
+    line: 'PermitRootLogin prohibit-password'
+    state: present
+  notify: Restart SSH
+
+- name: Remove unused packages (autoremove)
+  apt:
+    autoremove: yes
+    purge: yes

@@ -1,0 +1,158 @@
+---
+# Role: k8s_reset
+# Runs on: k8s_cluster (controlplane, worker1, worker2)
+# Tears down Kubernetes completely using kubeadm and removes all related files
+
+- name: Run kubeadm reset (drain + undo all kubeadm changes)
+  command: kubeadm reset -f
+  ignore_errors: yes
+
+- name: Remove CNI config directory
+  file:
+    path: "{{ cni_config_path }}"
+    state: absent
+
+- name: Remove Kubernetes config directory
+  file:
+    path: "{{ kubeconfig_path }}"
+    state: absent
+
+- name: Remove kubelet data directory
+  file:
+    path: "{{ kubelet_data_path }}"
+    state: absent
+
+- name: Remove etcd data directory
+  file:
+    path: "{{ etcd_data_path }}"
+    state: absent
+
+- name: Remove $HOME/.kube directory
+  file:
+    path: "/root/.kube"
+    state: absent
+
+- name: Stop and disable kubelet
+  systemd:
+    name: kubelet
+    state: stopped
+    enabled: no
+  ignore_errors: yes
+
+- name: Purge kubelet, kubeadm, kubectl packages
+  apt:
+    name:
+      - kubelet
+      - kubeadm
+      - kubectl
+    state: absent
+    purge: yes
+  ignore_errors: yes
+
+- name: Remove Kubernetes apt keyring
+  file:
+    path: /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+    state: absent
+
+- name: Remove Kubernetes apt source list
+  file:
+    path: /etc/apt/sources.list.d/kubernetes.list
+    state: absent
+
+- name: Stop and disable containerd
+  systemd:
+    name: containerd
+    state: stopped
+    enabled: no
+  ignore_errors: yes
+
+- name: Remove containerd data directory
+  file:
+    path: "{{ containerd_data_path }}"
+    state: absent
+
+- name: Remove containerd config directory
+  file:
+    path: "{{ containerd_config_path }}"
+    state: absent
+
+- name: Remove containerd binary
+  file:
+    path: /usr/local/bin/containerd
+    state: absent
+
+- name: Remove containerd systemd service file
+  file:
+    path: /etc/systemd/system/containerd.service
+    state: absent
+
+- name: Remove runc binary
+  file:
+    path: /usr/local/sbin/runc
+    state: absent
+
+- name: Remove CNI plugin binaries
+  file:
+    path: /opt/cni
+    state: absent
+
+- name: Remove Kubernetes sysctl config
+  file:
+    path: /etc/sysctl.d/k8s.conf
+    state: absent
+
+- name: Remove Kubernetes modules config
+  file:
+    path: /etc/modules-load.d/k8s.conf
+    state: absent
+
+- name: Remove Helm binary
+  file:
+    path: "{{ helm_bin }}"
+    state: absent
+
+- name: Remove Helm cache/config directories
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /root/.cache/helm
+    - /root/.config/helm
+    - /root/.local/share/helm
+
+- name: Flush iptables rules left by Kubernetes
+  command: "{{ item }}"
+  loop:
+    - iptables -F
+    - iptables -X
+    - iptables -t nat -F
+    - iptables -t nat -X
+    - iptables -t mangle -F
+    - iptables -t mangle -X
+  ignore_errors: yes
+
+- name: Remove virtual network interfaces (cni0, flannel, calico)
+  command: "ip link delete {{ item }}"
+  loop:
+    - cni0
+    - flannel.1
+    - tunl0
+  ignore_errors: yes
+
+- name: Reload systemd after removing services
+  systemd:
+    daemon_reload: yes
+
+- name: Re-enable swap (undo kubeadm swap disable)
+  replace:
+    path: /etc/fstab
+    regexp: '^# (\s*\S+\s+\S+\s+swap\s+.*)$'
+    replace: '\1'
+
+- name: Turn swap back on
+  command: swapon -a
+  ignore_errors: yes
+
+- name: Update apt cache after package removal
+  apt:
+    update_cache: yes

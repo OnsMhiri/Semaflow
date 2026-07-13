@@ -1,0 +1,6 @@
+---
+# Bootstrap verification variables
+
+# Minimum hardware requirements for Kubernetes nodes
+min_ram_mb: 1700
+min_cpus: 2

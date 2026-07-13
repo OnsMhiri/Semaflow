@@ -1,0 +1,56 @@
+---
+# Role: os_clean
+# Runs on: ALL VMs (controlplane, worker1, worker2)
+# Cleans OS-level leftovers: Longhorn disk, node labels, temp files, apt cache
+
+- name: Unmount Longhorn disk if mounted
+  command: "umount {{ longhorn_disk_device }}"
+  ignore_errors: yes
+
+- name: Remove Longhorn data directory
+  file:
+    path: "{{ longhorn_mount_path }}"
+    state: absent
+
+- name: Wipe Longhorn disk filesystem signatures
+  command: "wipefs -a {{ longhorn_disk_device }}"
+  ignore_errors: yes
+
+- name: Remove /tmp working files left by Ansible playbooks
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /tmp/kubeadm_join_command.sh
+    - /tmp/gitlab_pat_token.txt
+    - /tmp/get_helm.sh
+
+- name: Remove Longhorn apt packages (open-iscsi, nfs-common)
+  apt:
+    name:
+      - open-iscsi
+      - nfs-common
+    state: absent
+    purge: yes
+  ignore_errors: yes
+
+- name: Autoremove unused packages
+  apt:
+    autoremove: yes
+    purge: yes
+
+- name: Clear apt cache
+  command: apt-get clean
+
+- name: Reload systemd (final cleanup)
+  systemd:
+    daemon_reload: yes
+
+- name: Confirm node is clean — display running services
+  command: systemctl list-units --type=service --state=running
+  register: running_services
+  changed_when: false
+
+- name: Show running services for verification
+  debug:
+    var: running_services.stdout_lines

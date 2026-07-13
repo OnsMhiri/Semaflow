@@ -1,0 +1,20 @@
+---
+# Playbook - Reset: return ALL VMs to state zero (no K8s, no tools)
+
+- name: Reset Kubernetes cluster on all nodes
+  hosts: k8s_cluster
+  become: yes
+  roles:
+    - k8s_reset
+
+- name: Remove GitLab CE from worker1
+  hosts: gitlab_node
+  become: yes
+  roles:
+    - gitlab_reset
+
+- name: Clean OS state on all VMs (packages, configs, data)
+  hosts: all
+  become: yes
+  roles:
+    - os_clean

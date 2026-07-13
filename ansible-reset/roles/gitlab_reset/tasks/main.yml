@@ -1,0 +1,51 @@
+---
+# Role: gitlab_reset
+# Runs on: gitlab_node (worker1)
+# Completely removes GitLab CE and all its data
+
+- name: Stop GitLab services
+  command: gitlab-ctl stop
+  ignore_errors: yes
+
+- name: Purge GitLab CE package
+  apt:
+    name: gitlab-ce
+    state: absent
+    purge: yes
+  ignore_errors: yes
+
+- name: Remove GitLab config directory
+  file:
+    path: "{{ gitlab_config_path }}"
+    state: absent
+
+- name: Remove GitLab data directory
+  file:
+    path: "{{ gitlab_data_path }}"
+    state: absent
+
+- name: Remove GitLab log directory
+  file:
+    path: "{{ gitlab_log_path }}"
+    state: absent
+
+- name: Remove GitLab apt source list
+  file:
+    path: /etc/apt/sources.list.d/gitlab_gitlab-ce.list
+    state: absent
+
+- name: Remove GitLab apt keyring
+  file:
+    path: /etc/apt/trusted.gpg.d/gitlab_gitlab-ce.gpg
+    state: absent
+
+- name: Remove the PAT token file left on the controller
+  file:
+    path: /tmp/gitlab_pat_token.txt
+    state: absent
+  delegate_to: localhost
+  ignore_errors: yes
+
+- name: Update apt cache after GitLab removal
+  apt:
+    update_cache: yes

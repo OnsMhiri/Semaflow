@@ -42,6 +42,44 @@
   command: gitlab-ctl status
   changed_when: false
 
+# ---- Container Registry over HTTP ----
+
+- name: Set registry_external_url in gitlab.rb (HTTP)
+  lineinfile:
+    path: /etc/gitlab/gitlab.rb
+    regexp: "^#?registry_external_url"
+    line: "registry_external_url 'http://{{ ansible_host }}:{{ gitlab_registry_port }}'"
+    state: present
+  register: registry_url_set
+
+- name: Enable GitLab registry in gitlab.rb
+  lineinfile:
+    path: /etc/gitlab/gitlab.rb
+    regexp: "^#?gitlab_rails\\['registry_enabled'\\]"
+    line: "gitlab_rails['registry_enabled'] = true"
+    state: present
+  register: registry_enabled_set
+
+- name: Reconfigure GitLab to apply registry settings
+  command: gitlab-ctl reconfigure
+  when: registry_url_set.changed or registry_enabled_set.changed
+
+- name: Restart GitLab registry service
+  command: gitlab-ctl restart registry
+  when: registry_url_set.changed or registry_enabled_set.changed
+
+- name: Verify registry is listening on port {{ gitlab_registry_port }}
+  command: "ss -tlnp"
+  register: ss_out
+  changed_when: false
+
+- name: Confirm registry port is open
+  assert:
+    that: "'{{ gitlab_registry_port }}' in ss_out.stdout"
+    fail_msg: "Registry port {{ gitlab_registry_port }} is NOT open — check gitlab.rb and gitlab-ctl status registry"
+    success_msg: "GitLab Container Registry is listening on port {{ gitlab_registry_port }} ✓"
+
+
 - name: Check if token already exists
   stat:
     path: /etc/gitlab/ansible_token.txt
