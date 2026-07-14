@@ -1,0 +1,138 @@
+{
+  "components": [
+    {
+      "name": "bootstrap",
+      "tab": "cluster",
+      "folder": "ansible-bootstrap",
+      "status": "remaining",
+      "description": "Connectivity & system requirements check"
+    },
+    {
+      "name": "preflight",
+      "tab": "cluster",
+      "folder": "ansible-preflight",
+      "status": "remaining",
+      "description": "OS baseline preparation on all VMs"
+    },
+    {
+      "name": "kubernetes_cluster",
+      "tab": "cluster",
+      "folder": "ansible-k8s",
+      "status": "remaining",
+      "description": "Kubernetes control plane + workers"
+    },
+    {
+      "name": "longhorn",
+      "tab": "storage",
+      "folder": "ansible-longhorn",
+      "status": "remaining",
+      "description": "Distributed storage"
+    },
+    {
+      "name": "gitlab",
+      "tab": "gitlab",
+      "folder": "ansible-gitlab",
+      "status": "failed",
+      "description": "GitLab CE + GitLab Runner",
+      "last_job_id": "c603b60a",
+      "last_updated": "2026-07-14T12:21:56.232684+00:00"
+    },
+    {
+      "name": "argocd",
+      "tab": "argocd",
+      "folder": "ansible-argocd",
+      "status": "remaining",
+      "description": "Argo CD GitOps controller"
+    },
+    {
+      "name": "monitoring",
+      "tab": "monitoring",
+      "folder": "ansible-monitoring",
+      "status": "remaining",
+      "description": "Grafana + Prometheus"
+    },
+    {
+      "name": "sonarqube",
+      "tab": "sonarqube",
+      "folder": "ansible-sonarqube",
+      "status": "remaining",
+      "description": "SonarQube code quality stack"
+    },
+    {
+      "name": "reset",
+      "tab": "reset",
+      "folder": "ansible-reset",
+      "status": "remaining",
+      "description": "Reset / cleanup of the entire platform"
+    }
+  ],
+  "projects": {
+    "ca74af6e": {
+      "id": "ca74af6e",
+      "name": "sample-project",
+      "repo_url": "https://github.com/example/repo.git",
+      "branch": "main",
+      "pipeline": [
+        {
+          "name": "build",
+          "status": "pending",
+          "updated_at": "2026-07-14T12:21:56.265253+00:00",
+          "details": null
+        },
+        {
+          "name": "test",
+          "status": "pending",
+          "updated_at": "2026-07-14T12:21:56.265253+00:00",
+          "details": null
+        },
+        {
+          "name": "deploy",
+          "status": "pending",
+          "updated_at": "2026-07-14T12:21:56.265253+00:00",
+          "details": null
+        }
+      ],
+      "issues": [],
+      "created_at": "2026-07-14T12:21:56.265253+00:00",
+      "updated_at": "2026-07-14T12:21:56.265253+00:00"
+    },
+    "ce9ddead": {
+      "id": "ce9ddead",
+      "name": "another-project",
+      "repo_url": "https://gitlab.com/example/repo.git",
+      "branch": "main",
+      "pipeline": [
+        {
+          "name": "build",
+          "status": "pending",
+          "updated_at": "2026-07-14T12:21:56.275950+00:00",
+          "details": null
+        },
+        {
+          "name": "test",
+          "status": "failed",
+          "updated_at": "2026-07-14T12:21:56.289440+00:00",
+          "details": "Unit test suite failed: 3 tests broken"
+        },
+        {
+          "name": "deploy",
+          "status": "pending",
+          "updated_at": "2026-07-14T12:21:56.275950+00:00",
+          "details": null
+        }
+      ],
+      "issues": [
+        {
+          "stage": "test",
+          "title": "Stage 'test' failed",
+          "severity": "high",
+          "description": "Unit test suite failed: 3 tests broken",
+          "remediation": "Inspect the failing unit/integration tests in the GitLab CI job log and fix the underlying code or test data.",
+          "detected_at": "2026-07-14T12:21:56.289440+00:00"
+        }
+      ],
+      "created_at": "2026-07-14T12:21:56.275950+00:00",
+      "updated_at": "2026-07-14T12:21:56.289440+00:00"
+    }
+  }
+}

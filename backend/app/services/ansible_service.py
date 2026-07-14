@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from .job_manager import JobManager, OnJobDone
+
+
+class AnsibleService:
+    WORKFLOW_FOLDERS: Dict[str, str] = {
+        "bootstrap": "ansible-bootstrap",
+        "preflight": "ansible-preflight",
+        "k8s": "ansible-k8s",
+        "longhorn": "ansible-longhorn",
+        "gitlab": "ansible-gitlab",
+        "argocd": "ansible-argocd",
+        "monitoring": "ansible-monitoring",
+        "sonarqube": "ansible-sonarqube",
+        "reset": "ansible-reset",
+    }
+
+    def __init__(self, repo_root: Path, job_manager: JobManager):
+        self.repo_root = repo_root
+        self.job_manager = job_manager
+
+    def folder_for(self, component: str) -> str:
+        folder = self.WORKFLOW_FOLDERS.get(component)
+        if not folder:
+            raise ValueError(f"Unsupported component: {component}")
+        return folder
+
+    def trigger_deploy(self, component: str, on_done: Optional[OnJobDone] = None) -> str:
+        """Starts a single component's playbook as a background job and
+        returns the job id immediately (non-blocking)."""
+        folder = self.folder_for(component)
+        return self.job_manager.start_job(component=component, folder=folder, on_done=on_done)
+
+    def trigger_workflow(self, components: List[str], on_job_done: Optional[OnJobDone] = None) -> str:
+        """Starts a sequential chain of playbooks (e.g. bootstrap -> preflight
+        -> k8s) as a background workflow and returns the workflow id."""
+        for component in components:
+            self.folder_for(component)  # validates every component up-front
+        return self.job_manager.start_workflow(
+            components=components,
+            folder_lookup=self.WORKFLOW_FOLDERS,
+            on_job_done=on_job_done,
+        )
