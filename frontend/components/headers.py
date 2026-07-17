@@ -7,21 +7,32 @@ Header components for pages and sections.
 import streamlit as st
 
 
-def page_header(title: str, subtitle: str = "", action_button: dict = None) -> None:
+def page_header(title: str, subtitle: str = "", icon: str = "", action_button: dict = None) -> None:
     """
-    Display a page header with title, subtitle, and optional action button.
+    Display a professional page header with title, icon, subtitle, and optional action button.
     
     Args:
         title: Main page title
         subtitle: Optional subtitle or description
+        icon: Optional emoji icon
         action_button: Optional dict with 'text' and 'key' for action button
     """
+    icon_html = f'<span style="font-size:2rem;margin-right:12px;">{icon}</span>' if icon else ''
+    
     if action_button:
         col1, col2 = st.columns([4, 1])
         with col1:
-            st.markdown(f'<div class="sf-page-title">{title}</div>', unsafe_allow_html=True)
+            st.markdown(
+                f'''
+                <div style="display:flex;align-items:center;margin-bottom:0.5rem;">
+                    {icon_html}
+                    <div class="sf-page-title" style="margin:0;">{title}</div>
+                </div>
+                ''', 
+                unsafe_allow_html=True
+            )
             if subtitle:
-                st.markdown(f'<div class="sf-page-sub">{subtitle}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="sf-page-sub" style="margin-top:4px;">{subtitle}</div>', unsafe_allow_html=True)
         with col2:
             st.button(
                 action_button.get('text', 'Action'),
@@ -30,9 +41,19 @@ def page_header(title: str, subtitle: str = "", action_button: dict = None) -> N
                 use_container_width=True
             )
     else:
-        st.markdown(f'<div class="sf-page-title">{title}</div>', unsafe_allow_html=True)
+        st.markdown(
+            f'''
+            <div style="display:flex;align-items:center;margin-bottom:0.5rem;">
+                {icon_html}
+                <div class="sf-page-title" style="margin:0;">{title}</div>
+            </div>
+            ''', 
+            unsafe_allow_html=True
+        )
         if subtitle:
-            st.markdown(f'<div class="sf-page-sub">{subtitle}</div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="sf-page-sub" style="margin-top:4px;margin-bottom:1.5rem;">{subtitle}</div>', unsafe_allow_html=True)
+        else:
+            st.markdown('<div style="margin-bottom:1.5rem;"></div>', unsafe_allow_html=True)
 
 
 def section_header(title: str, badge_text: str = None, badge_kind: str = "muted") -> None:

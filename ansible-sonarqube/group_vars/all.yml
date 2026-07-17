@@ -5,7 +5,7 @@ sonarqube_namespace: "sonarqube"
 sonarqube_nodeport: 30090
 sonarqube_storage_class: "longhorn"
 sonarqube_storage_size: "10Gi"
-sonarqube_monitoring_passcode: "ahmadahmad"
+sonarqube_monitoring_passcode: "{{ lookup('env', 'SONARQUBE_PASSCODE') | default('changeme', true) }}"
 
 # Helm
 sonarqube_helm_repo_name: "sonarqube"

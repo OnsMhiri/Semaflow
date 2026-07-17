@@ -5,134 +5,148 @@
       "tab": "cluster",
       "folder": "ansible-bootstrap",
       "status": "remaining",
-      "description": "Connectivity & system requirements check"
-    },
-    {
-      "name": "preflight",
-      "tab": "cluster",
-      "folder": "ansible-preflight",
-      "status": "remaining",
-      "description": "OS baseline preparation on all VMs"
+      "description": "Connectivity & system requirements check",
+      "last_job_id": "a881346f",
+      "last_updated": "2026-07-17T10:49:13.439740+00:00",
+      "owner": "admin"
     },
     {
       "name": "kubernetes_cluster",
       "tab": "cluster",
       "folder": "ansible-k8s",
       "status": "remaining",
-      "description": "Kubernetes control plane + workers"
+      "description": "Kubernetes control plane + workers (includes OS prep)",
+      "last_job_id": "7d2ce8c2",
+      "last_updated": "2026-07-17T10:52:28.398089+00:00",
+      "owner": "admin"
     },
     {
       "name": "longhorn",
       "tab": "storage",
       "folder": "ansible-longhorn",
       "status": "remaining",
-      "description": "Distributed storage"
+      "description": "Distributed storage",
+      "owner": "admin",
+      "last_updated": "2026-07-17T10:49:13.439759+00:00"
     },
     {
       "name": "gitlab",
       "tab": "gitlab",
       "folder": "ansible-gitlab",
-      "status": "failed",
+      "status": "remaining",
       "description": "GitLab CE + GitLab Runner",
-      "last_job_id": "c603b60a",
-      "last_updated": "2026-07-14T12:21:56.232684+00:00"
+      "owner": "admin",
+      "last_updated": "2026-07-17T10:49:13.439763+00:00"
     },
     {
       "name": "argocd",
       "tab": "argocd",
       "folder": "ansible-argocd",
       "status": "remaining",
-      "description": "Argo CD GitOps controller"
+      "description": "Argo CD GitOps controller",
+      "owner": "admin",
+      "last_updated": "2026-07-17T10:49:13.439766+00:00"
     },
     {
       "name": "monitoring",
       "tab": "monitoring",
       "folder": "ansible-monitoring",
       "status": "remaining",
-      "description": "Grafana + Prometheus"
+      "description": "Grafana + Prometheus",
+      "owner": "admin",
+      "last_updated": "2026-07-17T10:49:13.439769+00:00"
     },
     {
       "name": "sonarqube",
       "tab": "sonarqube",
       "folder": "ansible-sonarqube",
       "status": "remaining",
-      "description": "SonarQube code quality stack"
+      "description": "SonarQube code quality stack",
+      "owner": "admin",
+      "last_updated": "2026-07-17T10:49:13.439771+00:00"
     },
     {
       "name": "reset",
       "tab": "reset",
       "folder": "ansible-reset",
       "status": "remaining",
-      "description": "Reset / cleanup of the entire platform"
+      "description": "Reset / cleanup of the entire platform",
+      "owner": "admin",
+      "last_updated": "2026-07-17T10:49:13.439774+00:00",
+      "last_job_id": "8b408a39"
+    },
+    {
+      "name": "bootstrap",
+      "tab": "cluster",
+      "folder": "ansible-bootstrap",
+      "status": "remaining",
+      "description": "Connectivity & system requirements check",
+      "owner": "ons17",
+      "last_updated": "2026-07-17T11:00:05.863869+00:00"
+    },
+    {
+      "name": "kubernetes_cluster",
+      "tab": "cluster",
+      "folder": "ansible-k8s",
+      "status": "remaining",
+      "description": "Kubernetes control plane + workers (includes OS prep)",
+      "owner": "ons17",
+      "last_updated": "2026-07-17T11:00:05.863885+00:00"
+    },
+    {
+      "name": "longhorn",
+      "tab": "storage",
+      "folder": "ansible-longhorn",
+      "status": "remaining",
+      "description": "Distributed storage",
+      "owner": "ons17",
+      "last_updated": "2026-07-17T11:00:05.863887+00:00"
+    },
+    {
+      "name": "gitlab",
+      "tab": "gitlab",
+      "folder": "ansible-gitlab",
+      "status": "remaining",
+      "description": "GitLab CE + GitLab Runner",
+      "owner": "ons17",
+      "last_updated": "2026-07-17T11:00:05.863889+00:00"
+    },
+    {
+      "name": "argocd",
+      "tab": "argocd",
+      "folder": "ansible-argocd",
+      "status": "remaining",
+      "description": "Argo CD GitOps controller",
+      "owner": "ons17",
+      "last_updated": "2026-07-17T11:00:05.863890+00:00"
+    },
+    {
+      "name": "monitoring",
+      "tab": "monitoring",
+      "folder": "ansible-monitoring",
+      "status": "remaining",
+      "description": "Grafana + Prometheus",
+      "owner": "ons17",
+      "last_updated": "2026-07-17T11:00:05.863892+00:00"
+    },
+    {
+      "name": "sonarqube",
+      "tab": "sonarqube",
+      "folder": "ansible-sonarqube",
+      "status": "remaining",
+      "description": "SonarQube code quality stack",
+      "owner": "ons17",
+      "last_updated": "2026-07-17T11:00:05.863893+00:00"
+    },
+    {
+      "name": "reset",
+      "tab": "reset",
+      "folder": "ansible-reset",
+      "status": "remaining",
+      "description": "Reset / cleanup of the entire platform",
+      "owner": "ons17",
+      "last_updated": "2026-07-17T11:00:05.863894+00:00"
     }
   ],
-  "projects": {
-    "ca74af6e": {
-      "id": "ca74af6e",
-      "name": "sample-project",
-      "repo_url": "https://github.com/example/repo.git",
-      "branch": "main",
-      "pipeline": [
-        {
-          "name": "build",
-          "status": "pending",
-          "updated_at": "2026-07-14T12:21:56.265253+00:00",
-          "details": null
-        },
-        {
-          "name": "test",
-          "status": "pending",
-          "updated_at": "2026-07-14T12:21:56.265253+00:00",
-          "details": null
-        },
-        {
-          "name": "deploy",
-          "status": "pending",
-          "updated_at": "2026-07-14T12:21:56.265253+00:00",
-          "details": null
-        }
-      ],
-      "issues": [],
-      "created_at": "2026-07-14T12:21:56.265253+00:00",
-      "updated_at": "2026-07-14T12:21:56.265253+00:00"
-    },
-    "ce9ddead": {
-      "id": "ce9ddead",
-      "name": "another-project",
-      "repo_url": "https://gitlab.com/example/repo.git",
-      "branch": "main",
-      "pipeline": [
-        {
-          "name": "build",
-          "status": "pending",
-          "updated_at": "2026-07-14T12:21:56.275950+00:00",
-          "details": null
-        },
-        {
-          "name": "test",
-          "status": "failed",
-          "updated_at": "2026-07-14T12:21:56.289440+00:00",
-          "details": "Unit test suite failed: 3 tests broken"
-        },
-        {
-          "name": "deploy",
-          "status": "pending",
-          "updated_at": "2026-07-14T12:21:56.275950+00:00",
-          "details": null
-        }
-      ],
-      "issues": [
-        {
-          "stage": "test",
-          "title": "Stage 'test' failed",
-          "severity": "high",
-          "description": "Unit test suite failed: 3 tests broken",
-          "remediation": "Inspect the failing unit/integration tests in the GitLab CI job log and fix the underlying code or test data.",
-          "detected_at": "2026-07-14T12:21:56.289440+00:00"
-        }
-      ],
-      "created_at": "2026-07-14T12:21:56.275950+00:00",
-      "updated_at": "2026-07-14T12:21:56.289440+00:00"
-    }
-  }
+  "projects": {}
 }

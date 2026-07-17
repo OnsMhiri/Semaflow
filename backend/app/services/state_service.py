@@ -43,18 +43,11 @@ DEFAULT_COMPONENTS: List[Dict[str, object]] = [
         "description": "Connectivity & system requirements check",
     },
     {
-        "name": "preflight",
-        "tab": "cluster",
-        "folder": "ansible-preflight",
-        "status": "remaining",
-        "description": "OS baseline preparation on all VMs",
-    },
-    {
         "name": "kubernetes_cluster",
         "tab": "cluster",
         "folder": "ansible-k8s",
         "status": "remaining",
-        "description": "Kubernetes control plane + workers",
+        "description": "Kubernetes control plane + workers (includes OS prep)",
     },
     {
         "name": "longhorn",
@@ -104,7 +97,6 @@ DEFAULT_COMPONENTS: List[Dict[str, object]] = [
 # to the component-state entry name tracked here.
 JOB_COMPONENT_TO_STATE_NAME: Dict[str, str] = {
     "bootstrap": "bootstrap",
-    "preflight": "preflight",
     "k8s": "kubernetes_cluster",
     "longhorn": "longhorn",
     "gitlab": "gitlab",
@@ -157,29 +149,70 @@ class StateService:
         }
         self.state_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
-    # -- component / job status -------------------------------------------
-    def mark_running(self, job_component: str, job_id: str) -> None:
-        self._update_component_status(job_component, "running", job_id)
+    # -- component / job status (per-user) --------------------------------
+    def mark_running(self, job_component: str, job_id: str, owner: str = "") -> None:
+        if not owner:
+            raise ValueError("owner is required for tenant isolation")
+        self._update_component_status(job_component, "running", job_id, owner)
 
-    def mark_job_result(self, job_component: str, success: bool, job_id: str) -> None:
-        self._update_component_status(job_component, "deployed" if success else "failed", job_id)
+    def mark_job_result(self, job_component: str, success: bool, job_id: str, owner: str = "") -> None:
+        if not owner:
+            raise ValueError("owner is required for tenant isolation")
+        self._update_component_status(job_component, "deployed" if success else "failed", job_id, owner)
 
-    def _update_component_status(self, job_component: str, status: str, job_id: str) -> None:
+    def mark_verified(self, component_name: str, verified: bool, details: Optional[str] = None, owner: str = "") -> None:
+        if not owner:
+            raise ValueError("owner is required for tenant isolation")
+        with self._lock:
+            for item in self.component_states:
+                if item["name"] == component_name and item.get("owner", "") == owner:
+                    item["verified"] = verified
+                    item["verification_details"] = details
+                    self._save()
+                    break
+
+    def _update_component_status(self, job_component: str, status: str, job_id: str, owner: str = "") -> None:
         state_name = JOB_COMPONENT_TO_STATE_NAME.get(job_component)
         if not state_name:
             return
         with self._lock:
+            # find or create user's component
+            found = False
             for item in self.component_states:
-                if item["name"] == state_name:
+                if item["name"] == state_name and item.get("owner", "") == owner:
                     item["status"] = status
                     item["last_job_id"] = job_id
                     item["last_updated"] = _now()
+                    if status != "deployed":
+                        item["verified"] = False
+                    found = True
                     break
+            if not found:
+                # create new component entry for this user
+                template = next((c for c in DEFAULT_COMPONENTS if c["name"] == state_name), None)
+                if template:
+                    new_item = dict(template)
+                    new_item["owner"] = owner
+                    new_item["status"] = status
+                    new_item["last_job_id"] = job_id
+                    new_item["last_updated"] = _now()
+                    new_item["verified"] = False
+                    self.component_states.append(new_item)
             self._save()
 
-    def get_platform_status(self) -> Dict[str, object]:
-        deployed = [item for item in self.component_states if item["status"] == "deployed"]
-        remaining = [item for item in self.component_states if item["status"] != "deployed"]
+    def get_platform_status(self, owner: Optional[str] = None) -> Dict[str, object]:
+        """Get platform status for a specific owner. Owner is required for tenant isolation."""
+        if not owner:  # Catches both None and empty string
+            raise ValueError("owner is required for tenant isolation")
+        
+        # Ensure user has all default components
+        self._ensure_user_components(owner)
+        
+        # Filter by exact owner match
+        components = [item for item in self.component_states if item.get("owner") == owner]
+        
+        deployed = [item for item in components if item["status"] == "deployed"]
+        remaining = [item for item in components if item["status"] != "deployed"]
 
         return {
             "deployed": deployed,
@@ -187,21 +220,157 @@ class StateService:
             "summary": {
                 "deployed_count": len(deployed),
                 "remaining_count": len(remaining),
-                "total": len(self.component_states),
+                "total": len(components),
             },
         }
 
-    def get_component(self, component_name: str) -> Optional[dict]:
+    def get_component(self, component_name: str, owner: Optional[str] = None) -> Optional[dict]:
+        """
+        Get a component for a specific owner. Owner is required for tenant isolation.
+        If component doesn't exist for this owner, return None (will be auto-created on first use).
+        """
+        if not owner:  # Catches both None and empty string
+            raise ValueError("owner is required for tenant isolation - cannot query global components")
+        
         for item in self.component_states:
-            if item["name"] == component_name:
+            if item["name"] == component_name and item.get("owner") == owner:
                 return item
-        return None
+        
+        # Component doesn't exist for this user - auto-create it
+        return self._create_user_component(component_name, owner)
+    
+    def list_components(self, owner: Optional[str] = None) -> List[dict]:
+        """
+        List all components for a specific owner. Owner is required for tenant isolation.
+        Auto-creates default components if user doesn't have any yet.
+        """
+        if not owner:  # Catches both None and empty string
+            raise ValueError("owner is required for tenant isolation - cannot list global components")
+        
+        # Ensure user has all default components
+        self._ensure_user_components(owner)
+        
+        # Filter by exact owner match (not empty string fallback)
+        components = [item for item in self.component_states if item.get("owner") == owner]
+        return components
+    
+    def get_gate_status(self, owner: str) -> Dict[str, dict]:
+        """
+        Evaluate the dependency chain for components and return their gate status.
+        """
+        if not owner:
+            raise ValueError("owner is required for tenant isolation")
+            
+        components = {c["name"]: c for c in self.list_components(owner)}
+        
+        def is_verified(name: str) -> bool:
+            return components.get(name, {}).get("verified", False)
+            
+        k8s_verified = is_verified("kubernetes_cluster")
+        longhorn_verified = is_verified("longhorn")
+        
+        gates = {
+            "kubernetes_cluster": {
+                "unlocked": True,
+                "verified": k8s_verified,
+                "reason": None
+            },
+            "argocd": {
+                "unlocked": k8s_verified,
+                "verified": is_verified("argocd"),
+                "reason": "Kubernetes not verified" if not k8s_verified else None
+            },
+            "longhorn": {
+                "unlocked": k8s_verified,
+                "verified": longhorn_verified,
+                "reason": "Kubernetes not verified" if not k8s_verified else None
+            },
+            "sonarqube": {
+                "unlocked": longhorn_verified,
+                "verified": is_verified("sonarqube"),
+                "reason": "Longhorn not verified" if not longhorn_verified else None
+            },
+            "monitoring": {
+                "unlocked": longhorn_verified,
+                "verified": is_verified("monitoring"),
+                "reason": "Longhorn not verified" if not longhorn_verified else None
+            }
+        }
+        return gates
+
+    
+    def reset_user_components(self, owner: str = "") -> None:
+        """Reset all components for a specific user back to not_deployed status."""
+        if not owner:
+            raise ValueError("owner is required for tenant isolation")
+        
+        with self._lock:
+            # Remove all component states for this user
+            self.component_states = [
+                item for item in self.component_states 
+                if item.get("owner") != owner
+            ]
+            self._save()
+    
+    def _ensure_user_components(self, owner: str) -> None:
+        """
+        Ensure user has all default components initialized.
+        Creates missing components with 'remaining' status.
+        """
+        if not owner:
+            return
+        
+        existing_names = {
+            item["name"] for item in self.component_states 
+            if item.get("owner") == owner
+        }
+        
+        created = False
+        with self._lock:
+            for template in DEFAULT_COMPONENTS:
+                if template["name"] not in existing_names:
+                    new_item = dict(template)
+                    new_item["owner"] = owner
+                    new_item["last_updated"] = _now()
+                    self.component_states.append(new_item)
+                    created = True
+            
+            if created:
+                self._save()
+    
+    def _create_user_component(self, component_name: str, owner: str) -> Optional[dict]:
+        """
+        Create a single component for a user if it doesn't exist.
+        Returns the created component or None if template not found.
+        """
+        if not owner:
+            return None
+        
+        # Find template
+        template = next((c for c in DEFAULT_COMPONENTS if c["name"] == component_name), None)
+        if not template:
+            return None
+        
+        new_item = dict(template)
+        new_item["owner"] = owner
+        new_item["last_updated"] = _now()
+        
+        with self._lock:
+            self.component_states.append(new_item)
+            self._save()
+        
+        return new_item
 
     # -- projects / pipeline -----------------------------------------------
-    def list_projects(self) -> List[ProjectRecord]:
-        return list(self.projects.values())
+    def list_projects(self, owner: Optional[str] = None) -> List[ProjectRecord]:
+        projects = list(self.projects.values())
+        if owner:
+            projects = [p for p in projects if p.owner == owner]
+        return projects
 
-    def create_project(self, name: str, repo_url: str, branch: str, stages: List[str]) -> ProjectRecord:
+    def create_project(self, name: str, repo_url: str, branch: str,
+                       stages: List[str], protect_branch: bool = False,
+                       owner: str = "") -> ProjectRecord:
         project_id = str(uuid4())[:8]
         now = _now()
         pipeline = [PipelineStage(name=stage, status="pending", updated_at=now) for stage in stages]
@@ -210,11 +379,22 @@ class StateService:
             name=name,
             repo_url=repo_url,
             branch=branch,
+            branch_protected=protect_branch,
+            owner=owner,
             pipeline=pipeline,
             issues=[],
             created_at=now,
             updated_at=now,
         )
+        with self._lock:
+            self.projects[project_id] = project
+            self._save()
+        return project
+
+    def set_branch_protection(self, project_id: str, protected: bool) -> ProjectRecord:
+        project = self.projects[project_id]
+        project.branch_protected = protected
+        project.updated_at = _now()
         with self._lock:
             self.projects[project_id] = project
             self._save()

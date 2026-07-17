@@ -1,119 +1,157 @@
 """
-pages/sonarqube.py
-------------------
-SonarQube code analysis and quality metrics.
+page_modules/sonarqube.py
+--------------------------
+SonarQube page — real component status + deploy button + live logs.
 """
 
+import time
+import requests as _requests
 import streamlit as st
-import mock_data as md
-from components import page_header, metric_card, status_badge
-from components.charts import create_line_chart, create_bar_chart
-from theme import PURPLE
+
+from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card
+from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health
+
+
+def _status_banner(comp):
+    status = comp["status"]
+    job_id = comp.get("last_job_id") or "—"
+    if status == "deployed":
+        st.markdown(
+            "<div style='background:#E7F9F0;border:1px solid #12B76A;border-radius:10px;"
+            "padding:12px;margin-bottom:1rem;'>"
+            f"<b style='color:#0D9456;'>SonarQube is deployed</b>"
+            f"<span style='color:#0D9456;font-size:0.82rem;margin-left:12px;'>last job: {job_id}</span>"
+            "</div>", unsafe_allow_html=True)
+    elif status == "running":
+        st.markdown(
+            "<div style='background:#EFF6FF;border:1px solid #3B82F6;border-radius:10px;"
+            "padding:12px;margin-bottom:1rem;'>"
+            f"<b style='color:#1D4ED8;'>Deployment in progress…</b>"
+            f"<span style='color:#1D4ED8;font-size:0.82rem;margin-left:12px;'>job: {job_id}</span>"
+            "</div>", unsafe_allow_html=True)
+    elif status == "failed":
+        st.markdown(
+            "<div style='background:#FEF2F2;border:1px solid #EF4444;border-radius:10px;"
+            "padding:12px;margin-bottom:1rem;'>"
+            f"<b style='color:#DC2626;'>Last deployment failed</b>"
+            f"<span style='color:#DC2626;font-size:0.82rem;margin-left:12px;'>job: {job_id}</span>"
+            "</div>", unsafe_allow_html=True)
 
 
 def render_sonarqube():
-    """Render the SonarQube analysis page."""
-    page_header("Code Analysis")
-    
-    # Deploy Button
-    col1, col2 = st.columns([4, 1])
-    with col2:
-        if st.button("🚀 Deploy SonarQube", type="primary", use_container_width=True):
-            st.success("✓ SonarQube deployment initiated")
-    
-    st.caption("PROJECT: main-api-service · Last scan 14 mins ago")
+    page_header("SonarQube", "Code quality and security analysis", icon="🧪")
 
-    # Top Metrics
-    col1, col2, col3, col4 = st.columns(4)
-    
-    with col1:
-        metric_card(
-            title="Bugs",
-            value="12",
-            subtitle="+3 since last scan",
-            badge_text="HIGH",
-            badge_kind="red"
-        )
-    
-    with col2:
-        metric_card(
-            title="Vulnerabilities",
-            value="0",
-            subtitle="Stable",
-            badge_text="SECURE",
-            badge_kind="green"
-        )
-    
-    with col3:
-        metric_card(
-            title="Code Smells",
-            value="148",
-            subtitle="-12 improved",
-            badge_text="MEDIUM",
-            badge_kind="orange"
-        )
-    
-    with col4:
-        metric_card(
-            title="Coverage",
-            value="84.2%",
-            subtitle="Pass threshold",
-            badge_text="GOOD",
-            badge_kind="green"
-        )
+    try:
+        comp = get_component("sonarqube")
+    except Exception:
+        st.error("Cannot reach backend on port 8000.")
+        return
 
-    col1, col2 = st.columns(2)
-    with col1:
-        st.button("🔄 Scan Now", type="secondary", use_container_width=True)
-    with col2:
-        st.button("📊 Full Report", use_container_width=True)
+    status = comp["status"]
+    job_id = comp.get("last_job_id")
 
-    st.markdown("####")
+    # ── prerequisite notices & gating ─────────────────────────────────────────
+    gates = get_gate_status()
+    sonarqube_gate = gates.get("sonarqube", {})
+    is_unlocked = sonarqube_gate.get("unlocked", True)
     
-    # Charts Section
-    left, right = st.columns([1.5, 1])
+    if not is_unlocked:
+        reason = sonarqube_gate.get("reason", "Prerequisites not met")
+        st.warning(f"**Prerequisite Missing:** {reason}", icon="⚠️")
+        
+        target_page = "Longhorn" if "Longhorn" in reason else "Kubernetes" if "Kubernetes" in reason else None
+        if target_page:
+            if st.button(f"Go to {target_page}", type="primary"):
+                st.session_state.nav = target_page
+                st.rerun()
+        small_spacer()
+
+    _, c2, c3 = st.columns([3, 1, 1])
+    with c2:
+        if status == "deployed" and st.button("Open Web UI", use_container_width=True):
+            st.info("Access SonarQube via http://<sonarqube-worker-ip>:9000")
+    with c3:
+        if status not in ("deployed", "running"):
+            if st.button("Deploy SonarQube", type="primary", use_container_width=True, disabled=not is_unlocked):
+                try:
+                    job = deploy_component("sonarqube")
+                    st.session_state["sonarqube_job_id"] = job["id"]
+                    st.rerun()
+                except _requests.HTTPError as e:
+                    st.error(str(e))
+        else:
+            st.markdown(status_badge(status.title()), unsafe_allow_html=True)
+
+    _status_banner(comp)
+
+    # ── Verify Button ─────────────────────────────────────────────────────────
+    if status == "deployed":
+        checking = st.session_state.get("sonarqube_verify_checking", False)
+        if st.button("Verify SonarQube Health", disabled=checking, type="secondary"):
+            st.session_state.sonarqube_verify_checking = True
+            st.rerun()
+
+        if checking:
+            with st.spinner("Checking SonarQube pods and services..."):
+                try:
+                    res = verify_health("sonarqube")
+                    st.session_state.sonarqube_verify_result = res
+                except Exception as exc:
+                    st.session_state.sonarqube_verify_result = {"verified": False, "error": str(exc)}
+                st.session_state.sonarqube_verify_checking = False
+                st.rerun()
+
+        verify_res = st.session_state.get("sonarqube_verify_result")
+        if verify_res:
+            if verify_res.get("verified"):
+                st.success("✅ SonarQube is running and accessible.")
+            else:
+                st.error(f"❌ Health check failed: {verify_res.get('error', 'Unknown error')}")
     
+    # ── Node Selector (before deployment) ─────────────────────────────────────
+    if status == "remaining" and is_unlocked:
+        small_spacer()
+        st.markdown("---")
+        selected_node = render_node_selector("sonarqube", "Select Deployment Target Node")
+        if selected_node:
+            st.session_state.sonarqube_target_node = selected_node
+        small_spacer()
+
+    left, right = st.columns(2)
     with left:
-        st.markdown('<div class="sf-card-title">Technical Debt Trend</div>', unsafe_allow_html=True)
-        st.caption("Debt reducing over time")
-        df = md.sonar_debt_trend()
-        fig = create_line_chart(df, "Day", "Debt (hrs)", PURPLE, 240)
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-    
-    with right:
-        st.markdown('<div class="sf-card-title">Language Distribution</div>', unsafe_allow_html=True)
-        df = md.sonar_language_distribution()
-        fig = create_bar_chart(df, "Share", "Language", PURPLE, 150)
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-        
-        st.markdown("####")
-        st.markdown('<div class="sf-card-title">Health Snapshot</div>', unsafe_allow_html=True)
         st.markdown(
-            f'<div style="margin-top:12px;">'
-            f'🟢 <b>A</b> Reliability Rating<br>'
-            f'🟠 <b>B</b> Security Rating<br>'
-            f'🟣 <b>A</b> Maintainability Rating'
-            f'</div>',
-            unsafe_allow_html=True
-        )
+            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
+            "padding:1.2rem 1.4rem;'>"
+            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Component</div>"
+            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Name:</b> {comp['name']}</div>"
+            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Folder:</b> <code>{comp['folder']}</code></div>"
+            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Status:</b> {status}</div>"
+            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Description:</b> {comp['description']}</div>"
+            "</div>", unsafe_allow_html=True)
+    with right:
+        st.markdown(
+            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
+            "padding:1.2rem 1.4rem;'>"
+            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Access</div>"
+            "<div style='font-size:0.85rem;color:#5A5278;'>"
+            "<b>URL:</b> http://&lt;sonarqube-worker-ip&gt;:9000</div>"
+            "<div style='font-size:0.85rem;color:#5A5278;margin-top:6px;'>"
+            "Default login: <b>admin / admin</b> (change on first login)</div>"
+            "</div>", unsafe_allow_html=True)
 
-    st.markdown("####")
-    
-    # Recent Issues
-    st.markdown('<div class="sf-card-title">Recent Issues</div>', unsafe_allow_html=True)
-    
-    for _, row in md.sonarqube_issues().iterrows():
-        kind = "red" if row["Severity"] == "BUG" else "orange"
-        
-        col1, col2 = st.columns([5, 1])
-        with col1:
-            st.markdown(
-                f'<div class="sf-card" style="margin-bottom:12px;">'
-                f'<span class="sf-badge sf-badge-{kind}">{row["Severity"]}</span> '
-                f'<b style="margin-left:8px;">{row["Title"]}</b><br>'
-                f'<span class="sf-metric-sub" style="margin-top:4px;display:block;">{row["Meta"]}</span>'
-                f'</div>',
-                unsafe_allow_html=True
-            )
-        with col2:
-            st.button("Assign", key=f'assign_{row["Title"][:12]}', use_container_width=True)
+    large_spacer()
+
+    active_job = st.session_state.get("sonarqube_job_id") or job_id
+    if active_job:
+        st.markdown("**Deployment Logs**")
+        try:
+            data = get_job_logs(active_job, offset=0)
+            lines = [(str(i), "INFO", l) for i, l in enumerate(data.get("lines", []))]
+            console_logs(lines, max_height=380, title="")
+            if data.get("status") == "running":
+                time.sleep(3)
+                st.rerun()
+        except Exception:
+            st.info("Logs not available yet.")
+    else:
+        st.info("Deploy SonarQube to see live logs here.")

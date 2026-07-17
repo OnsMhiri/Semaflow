@@ -57,6 +57,7 @@ class JobSummary(BaseModel):
     component: str
     folder: str
     status: JobStatus
+    owner: str = ""
     return_code: Optional[int] = None
     started_at: Optional[str] = None
     finished_at: Optional[str] = None
@@ -87,6 +88,7 @@ class WorkflowRecord(BaseModel):
     components: List[str]
     jobs: List[JobSummary]
     status: JobStatus
+    owner: str = ""
     current_component: Optional[str] = None
 
 
@@ -103,8 +105,17 @@ class ComponentState(BaseModel):
     folder: str
     status: ComponentStatus
     description: str
+    owner: str = ""
     last_job_id: Optional[str] = None
     last_updated: Optional[str] = None
+    verified: bool = False
+    verification_details: Optional[str] = None
+
+
+class GateStatus(BaseModel):
+    unlocked: bool
+    verified: bool
+    reason: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -135,6 +146,8 @@ class ProjectCreateRequest(BaseModel):
     repo_url: str
     branch: str = "main"
     stages: List[str] = Field(default_factory=lambda: ["build", "test", "deploy"])
+    protect_branch: bool = False
+    owner: str = ""
 
 
 class ProjectRecord(BaseModel):
@@ -142,6 +155,8 @@ class ProjectRecord(BaseModel):
     name: str
     repo_url: str
     branch: str
+    branch_protected: bool = False
+    owner: str = ""
     pipeline: List[PipelineStage]
     issues: List[PipelineIssue]
     created_at: str
@@ -151,3 +166,25 @@ class ProjectRecord(BaseModel):
 class StageUpdateRequest(BaseModel):
     status: StageStatus
     details: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Auth
+# ---------------------------------------------------------------------------
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class SignupRequest(BaseModel):
+    username: str
+    email: str
+    full_name: str
+    password: str
+
+
+class LoginResponse(BaseModel):
+    message: str
+    username: str
+    full_name: str

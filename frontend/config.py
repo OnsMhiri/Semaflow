@@ -57,30 +57,33 @@ class APIConfig:
 
 @dataclass
 class ServiceEndpoints:
-    """Service endpoint URLs."""
+    """Service endpoint URLs — resolved from inventory at runtime.
+    These defaults are overridden by load_config_from_env() or
+    dynamically from inventory/hosts.yml.
+    """
     
     # Kubernetes & Infrastructure
-    kubernetes_api: str = "https://k8s.ops.internship.dev"
+    kubernetes_api: str = ""
     
     # GitLab
-    gitlab_url: str = "https://gitlab.ops.internship.dev"
-    gitlab_api: str = "https://gitlab.ops.internship.dev/api/v4"
+    gitlab_url: str = ""
+    gitlab_api: str = ""
     
     # SonarQube
-    sonarqube_url: str = "https://sonar.ops.internship.dev"
-    sonarqube_api: str = "https://sonar.ops.internship.dev/api"
+    sonarqube_url: str = ""
+    sonarqube_api: str = ""
     
     # ArgoCD
-    argocd_url: str = "https://argocd.ops.internship.dev"
-    argocd_api: str = "https://argocd.ops.internship.dev/api/v1"
+    argocd_url: str = ""
+    argocd_api: str = ""
     
     # Longhorn
-    longhorn_url: str = "https://longhorn.ops.internship.dev"
+    longhorn_url: str = ""
     
     # Monitoring
-    grafana_url: str = "https://grafana.ops.internship.dev"
-    prometheus_url: str = "https://prometheus.ops.internship.dev"
-    prometheus_api: str = "https://prometheus.ops.internship.dev/api/v1"
+    grafana_url: str = ""
+    prometheus_url: str = ""
+    prometheus_api: str = ""
 
 
 @dataclass

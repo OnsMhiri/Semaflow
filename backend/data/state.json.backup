@@ -1,0 +1,74 @@
+{
+  "components": [
+    {
+      "name": "bootstrap",
+      "tab": "cluster",
+      "folder": "ansible-bootstrap",
+      "status": "deployed",
+      "description": "Connectivity & system requirements check",
+      "last_job_id": "ee3ffe66",
+      "last_updated": "2026-07-16T21:31:35.827119+00:00"
+    },
+    {
+      "name": "preflight",
+      "tab": "cluster",
+      "folder": "ansible-preflight",
+      "status": "failed",
+      "description": "OS baseline preparation on all VMs",
+      "last_job_id": "6959b896",
+      "last_updated": "2026-07-16T21:46:32.155823+00:00"
+    },
+    {
+      "name": "kubernetes_cluster",
+      "tab": "cluster",
+      "folder": "ansible-k8s",
+      "status": "running",
+      "description": "Kubernetes control plane + workers",
+      "last_job_id": "pending",
+      "last_updated": "2026-07-16T21:31:32.535861+00:00"
+    },
+    {
+      "name": "longhorn",
+      "tab": "storage",
+      "folder": "ansible-longhorn",
+      "status": "remaining",
+      "description": "Distributed storage"
+    },
+    {
+      "name": "gitlab",
+      "tab": "gitlab",
+      "folder": "ansible-gitlab",
+      "status": "remaining",
+      "description": "GitLab CE + GitLab Runner"
+    },
+    {
+      "name": "argocd",
+      "tab": "argocd",
+      "folder": "ansible-argocd",
+      "status": "remaining",
+      "description": "Argo CD GitOps controller"
+    },
+    {
+      "name": "monitoring",
+      "tab": "monitoring",
+      "folder": "ansible-monitoring",
+      "status": "remaining",
+      "description": "Grafana + Prometheus"
+    },
+    {
+      "name": "sonarqube",
+      "tab": "sonarqube",
+      "folder": "ansible-sonarqube",
+      "status": "remaining",
+      "description": "SonarQube code quality stack"
+    },
+    {
+      "name": "reset",
+      "tab": "reset",
+      "folder": "ansible-reset",
+      "status": "remaining",
+      "description": "Reset / cleanup of the entire platform"
+    }
+  ],
+  "projects": {}
+}

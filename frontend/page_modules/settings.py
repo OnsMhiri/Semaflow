@@ -1,144 +1,211 @@
 """
-pages/settings.py
------------------
-Platform settings and configuration management.
+page_modules/settings.py
+-------------------------
+Per-user settings page.
+All values come from session state or the live backend — zero mock data.
 """
 
 import streamlit as st
-from components import page_header, status_badge
+import requests as _req
+
+from components import page_header, small_spacer, large_spacer
+from utils.api_client import BASE_URL
+
+
+def _fetch_backend_health() -> dict:
+    try:
+        r = _req.get(f"{BASE_URL}/health", timeout=5)
+        r.raise_for_status()
+        return r.json()
+    except Exception:
+        return {}
+
+
+def _fetch_user_projects(username: str) -> list:
+    try:
+        r = _req.get(f"{BASE_URL}/projects", params={"owner": username}, timeout=6)
+        r.raise_for_status()
+        return r.json()
+    except Exception:
+        return []
+
+
+def _fetch_component_summary() -> tuple[int, int]:
+    """Returns (deployed_count, total_count)."""
+    try:
+        r = _req.get(f"{BASE_URL}/components", timeout=6)
+        r.raise_for_status()
+        comps = r.json()
+        deployed = sum(1 for c in comps if c.get("status") == "deployed")
+        return deployed, len(comps)
+    except Exception:
+        return 0, 0
 
 
 def render_settings():
-    """Render the settings page."""
-    page_header(
-        "Platform Settings",
-        "Manage global configurations, integrations, and platform state."
+    username  = st.session_state.get("username", "")
+    full_name = st.session_state.get("full_name", "") or username
+
+    page_header("Settings", "Your profile and platform information", icon="⚙️")
+
+    # ── User Profile ──────────────────────────────────────────────────────────
+    st.markdown(
+        "<div style='font-size:0.95rem;font-weight:700;color:#221C33;"
+        "margin-bottom:0.6rem;'>👤 User Profile</div>",
+        unsafe_allow_html=True,
     )
 
-    col1, col2 = st.columns(2)
-    
-    # Left column - API Configuration
-    with col1:
-        st.markdown('<div class="sf-card">', unsafe_allow_html=True)
-        st.markdown(
-            f'<div class="sf-card-title">⚙️ API Configuration {status_badge("v1.4 Stable")}</div>',
-            unsafe_allow_html=True
-        )
-        
-        st.text_input(
-            "API Endpoint",
-            value="https://api.ops.internship.dev/v1",
-            help="Base URL for the API"
-        )
-        
-        st.text_input(
-            "Timeout (ms)",
-            value="10000",
-            help="Request timeout in milliseconds"
-        )
-        
-        st.text_input(
-            "Auth Token",
-            value="••••••••••••••••••••",
-            type="password",
-            help="Authentication token for API requests"
-        )
-        
-        st.caption("⚠️ Never share your API keys in public repositories.")
-        st.markdown('</div>', unsafe_allow_html=True)
-    
-    # Right column - User Management
-    with col2:
-        st.markdown('<div class="sf-card">', unsafe_allow_html=True)
-        st.markdown('<div class="sf-card-title">👤 User Management</div>', unsafe_allow_html=True)
-        
-        st.markdown(
-            '<div style="padding:12px 0;">'
-            '<div style="margin-bottom:16px;">'
-            '<div style="display:flex;align-items:center;gap:8px;">'
-            '<div style="width:32px;height:32px;background:#7C3AED;border-radius:50%;'
-            'display:flex;align-items:center;justify-content:center;color:white;font-weight:600;">JD</div>'
-            '<div><b>Jane Doe</b><br><span class="sf-metric-sub">ADMIN</span></div>'
-            '</div></div>'
-            '<div style="margin-bottom:16px;">'
-            '<div style="display:flex;align-items:center;gap:8px;">'
-            '<div style="width:32px;height:32px;background:#12B76A;border-radius:50%;'
-            'display:flex;align-items:center;justify-content:center;color:white;font-weight:600;">AS</div>'
-            '<div><b>Alex Smith</b><br><span class="sf-metric-sub">OPERATOR</span></div>'
-            '</div></div></div>',
-            unsafe_allow_html=True
-        )
-        
-        st.button("➕ Add Team Member", use_container_width=True)
-        st.markdown('</div>', unsafe_allow_html=True)
+    p1, p2, p3 = st.columns(3)
+    with p1:
+        st.text_input("Username",  value=username,  disabled=True)
+    with p2:
+        st.text_input("Full Name", value=full_name, disabled=True)
+    with p3:
+        st.text_input("Role",      value="Platform Engineer", disabled=True)
 
-    st.markdown("####")
-    
-    # Notification Preferences and Platform Reset
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        st.markdown('<div class="sf-card">', unsafe_allow_html=True)
-        st.markdown('<div class="sf-card-title">🔔 Notification Preferences</div>', unsafe_allow_html=True)
-        
-        st.toggle(
-            "Slack Alerts",
-            value=True,
-            help="Real-time incident reporting via Slack"
-        )
-        st.caption("Real-time incident reporting")
-        
-        st.markdown("####")
-        
-        st.toggle(
-            "Email Digest",
-            value=False,
-            help="Daily system health summary via email"
-        )
-        st.caption("Daily system health summary")
-        
-        st.markdown('</div>', unsafe_allow_html=True)
-    
-    with col2:
-        st.markdown(
-            '<div class="sf-card" style="border-color:#FBD5D2;background:#FFF7F6;">'
-            '<div class="sf-card-title" style="color:#F04438;">⚠️ Platform Reset</div>'
-            '<div style="font-size:0.88rem;color:#8B85A0;margin:12px 0;">'
-            'Clears all configuration files, database records, and logs. '
-            '<b>This action cannot be undone.</b>'
-            '</div>',
-            unsafe_allow_html=True
-        )
-        
-        if st.button("🗑️ Reset Platform", type="secondary", use_container_width=True):
-            st.warning("⚠️ Platform reset is disabled in demo mode")
-        
-        st.markdown('</div>', unsafe_allow_html=True)
+    small_spacer()
 
-    st.markdown("####")
-    
-    # Action Buttons
-    col1, col2, col3 = st.columns([2, 1, 1])
-    with col2:
-        st.button("↩️ Discard Changes", use_container_width=True)
-    with col3:
-        st.button("💾 Save All", type="primary", use_container_width=True)
-    
-    st.markdown("####")
-    
-    # System Information
-    st.markdown('<div class="sf-card">', unsafe_allow_html=True)
-    st.markdown('<div class="sf-card-title">📊 System Information</div>', unsafe_allow_html=True)
-    
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.metric("Version", "v2.4.1")
-        st.metric("Build", "#8472a")
-    with col2:
-        st.metric("Uptime", "14d 7h")
-        st.metric("Last Deploy", "3 days ago")
-    with col3:
-        st.metric("Environment", "Production")
-        st.metric("Region", "EU-Central-1")
-    
-    st.markdown('</div>', unsafe_allow_html=True)
+    # ── Platform Status (live) ────────────────────────────────────────────────
+    st.markdown(
+        "<div style='font-size:0.95rem;font-weight:700;color:#221C33;"
+        "margin-bottom:0.6rem;'>📊 Platform Status</div>",
+        unsafe_allow_html=True,
+    )
+
+    health          = _fetch_backend_health()
+    deployed, total = _fetch_component_summary()
+    user_projects   = _fetch_user_projects(username)
+
+    backend_ok = bool(health)
+    b_color    = "#12B76A" if backend_ok else "#EF4444"
+    b_label    = "Online" if backend_ok else "Offline"
+
+    st.markdown(
+        f"""
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;
+                    margin-bottom:1rem;">
+          <div style="background:#fff;border:1px solid #E0D8F5;border-radius:12px;
+                      padding:1rem 1.2rem;">
+            <div style="font-size:0.75rem;color:#8B85A0;font-weight:600;
+                        text-transform:uppercase;letter-spacing:0.05em;">Backend</div>
+            <div style="font-size:1.4rem;font-weight:800;color:{b_color};
+                        margin-top:4px;">{b_label}</div>
+            <div style="font-size:0.72rem;color:#B8B2CE;margin-top:2px;">
+              port 8000</div>
+          </div>
+          <div style="background:#fff;border:1px solid #E0D8F5;border-radius:12px;
+                      padding:1rem 1.2rem;">
+            <div style="font-size:0.75rem;color:#8B85A0;font-weight:600;
+                        text-transform:uppercase;letter-spacing:0.05em;">Components</div>
+            <div style="font-size:1.4rem;font-weight:800;color:#221C33;
+                        margin-top:4px;">{deployed} / {total}</div>
+            <div style="font-size:0.72rem;color:#B8B2CE;margin-top:2px;">deployed</div>
+          </div>
+          <div style="background:#fff;border:1px solid #E0D8F5;border-radius:12px;
+                      padding:1rem 1.2rem;">
+            <div style="font-size:0.75rem;color:#8B85A0;font-weight:600;
+                        text-transform:uppercase;letter-spacing:0.05em;">My Projects</div>
+            <div style="font-size:1.4rem;font-weight:800;color:#221C33;
+                        margin-top:4px;">{len(user_projects)}</div>
+            <div style="font-size:0.72rem;color:#B8B2CE;margin-top:2px;">
+              owned by {username}</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # ── My Projects quick list ─────────────────────────────────────────────────
+    if user_projects:
+        st.markdown(
+            "<div style='font-size:0.95rem;font-weight:700;color:#221C33;"
+            "margin-bottom:0.5rem;'>📁 My Projects</div>",
+            unsafe_allow_html=True,
+        )
+        for proj in sorted(user_projects,
+                           key=lambda p: p.get("created_at", ""), reverse=True):
+            protected  = proj.get("branch_protected", False)
+            lock       = "🔒" if protected else "🔓"
+            lock_color = "#12B76A" if protected else "#9CA3AF"
+            pipeline   = proj.get("pipeline", [])
+            stage_summary = " → ".join(
+                f"<span style='color:{_stage_color(s['status'])};'>{s['name']}</span>"
+                for s in pipeline
+            )
+            st.markdown(
+                f"<div style='padding:7px 10px;border-bottom:1px solid #F0EBFF;"
+                f"display:flex;justify-content:space-between;align-items:center;'>"
+                f"<div>"
+                f"<b style='font-size:0.85rem;color:#221C33;'>{proj['name']}</b> "
+                f"<span style='font-size:0.72rem;color:#8B85A0;'>"
+                f"🌿 {proj['branch']}</span>"
+                f"<div style='font-size:0.72rem;margin-top:2px;'>{stage_summary}</div>"
+                f"</div>"
+                f"<span style='font-size:0.72rem;font-weight:700;color:{lock_color};'>"
+                f"{lock}</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+        small_spacer()
+
+    # ── Profile Reset ─────────────────────────────────────────────────────────
+    large_spacer()
+    st.markdown(
+        "<div style='font-size:0.95rem;font-weight:700;color:#221C33;"
+        "margin-bottom:0.6rem;'>🔄 Reset All Deployments</div>",
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        """
+        <div style="background:#FEF3E4;border:1px solid #F79009;border-radius:10px;
+                    padding:12px 16px;margin-bottom:12px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="font-size:1.3rem;">⚠️</span>
+            <div style="color:#B54708;font-size:0.85rem;">
+              <b>Destructive action.</b> Resets all component deployment statuses to zero,
+              clears all job logs, and resets the entire platform state. This cannot be undone.
+            </div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    confirm = st.checkbox(
+        "I understand this will reset all deployment statuses to zero",
+        key="confirm_profile_reset",
+    )
+    if st.button(
+        "🗑️ Reset All to Zero",
+        type="primary",
+        disabled=not confirm,
+        key="profile_reset_btn",
+    ):
+        # Clear all session state keys related to deployments and jobs
+        keys_to_clear = [
+            "cluster_wf_status", "cluster_workflow_id", "cluster_log_lines",
+            "cluster_verify_result", "cluster_nodes_data", "cluster_inv_loaded",
+            "gitlab_job_id", "longhorn_job_id", "argocd_job_id", 
+            "monitoring_job_id", "sonarqube_job_id",
+        ]
+        for k in keys_to_clear:
+            st.session_state.pop(k, None)
+        st.session_state.confirm_profile_reset = False
+
+        # Reset all component states via backend by calling reset endpoint
+        try:
+            _req.post(f"{BASE_URL}/deploy/reset", timeout=5)
+            st.success("● All deployment statuses reset to zero. Platform is ready for fresh deployment.")
+        except Exception as e:
+            st.warning(f"Session state cleared, but backend reset may have failed: {e}")
+        
+        st.rerun()
+
+
+def _stage_color(status: str) -> str:
+    return {
+        "pending": "#9CA3AF",
+        "running": "#3B82F6",
+        "success": "#12B76A",
+        "failed":  "#EF4444",
+    }.get(status, "#9CA3AF")

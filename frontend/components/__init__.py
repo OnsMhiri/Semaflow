@@ -9,6 +9,7 @@ from .cards import metric_card, info_card, alert_card
 from .charts import styled_chart
 from .console import console_logs
 from .headers import page_header, section_header, divider, small_spacer, large_spacer
+from .node_selector import render_node_selector, get_selected_node
 from .tables import render_table, render_simple_table
 
 __all__ = [
@@ -24,6 +25,8 @@ __all__ = [
     'divider',
     'small_spacer',
     'large_spacer',
+    'render_node_selector',
+    'get_selected_node',
     'render_table',
     'render_simple_table',
 ]

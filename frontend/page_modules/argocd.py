@@ -1,152 +1,159 @@
 """
-pages/argocd.py
----------------
-ArgoCD application controller and GitOps management.
+page_modules/argocd.py
+-----------------------
+ArgoCD page — real component status + deploy button + live logs.
 """
 
+import time
+import requests as _requests
 import streamlit as st
-import plotly.graph_objects as go
-import mock_data as md
-from components import page_header, metric_card, status_badge, console_logs
-from components.charts import styled_chart
-from theme import PURPLE, GREEN
+
+from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card
+from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health
+
+
+def _status_banner(comp):
+    status = comp["status"]
+    job_id = comp.get("last_job_id") or "—"
+    if status == "deployed":
+        st.markdown(
+            "<div style='background:#E7F9F0;border:1px solid #12B76A;border-radius:10px;"
+            "padding:12px;margin-bottom:1rem;'>"
+            f"<b style='color:#0D9456;'>ArgoCD is deployed</b>"
+            f"<span style='color:#0D9456;font-size:0.82rem;margin-left:12px;'>last job: {job_id}</span>"
+            "</div>", unsafe_allow_html=True)
+    elif status == "running":
+        st.markdown(
+            "<div style='background:#EFF6FF;border:1px solid #3B82F6;border-radius:10px;"
+            "padding:12px;margin-bottom:1rem;'>"
+            f"<b style='color:#1D4ED8;'>Deployment in progress…</b>"
+            f"<span style='color:#1D4ED8;font-size:0.82rem;margin-left:12px;'>job: {job_id}</span>"
+            "</div>", unsafe_allow_html=True)
+    elif status == "failed":
+        st.markdown(
+            "<div style='background:#FEF2F2;border:1px solid #EF4444;border-radius:10px;"
+            "padding:12px;margin-bottom:1rem;'>"
+            f"<b style='color:#DC2626;'>Last deployment failed</b>"
+            f"<span style='color:#DC2626;font-size:0.82rem;margin-left:12px;'>job: {job_id}</span>"
+            "</div>", unsafe_allow_html=True)
 
 
 def render_argocd():
-    """Render the ArgoCD management page."""
-    page_header("ArgoCD Application Controller")
+    page_header("ArgoCD", "GitOps continuous delivery", icon="🐙")
+
+    try:
+        comp = get_component("argocd")
+    except Exception:
+        st.error("Cannot reach backend on port 8000.")
+        return
+
+    status = comp["status"]
+    job_id = comp.get("last_job_id")
+
+    # ── prerequisite notices & gating ─────────────────────────────────────────
+    gates = get_gate_status()
+    argocd_gate = gates.get("argocd", {})
+    is_unlocked = argocd_gate.get("unlocked", True)
     
-    # Deploy Button and Web UI
-    col1, col2, col3 = st.columns([3, 1, 1])
-    with col2:
-        # Check if deployed
-        if st.session_state.get("argocd_deployed", False):
-            if st.button("🌐 Open Web UI", type="secondary", use_container_width=True):
-                st.markdown(
-                    '<a href="https://argocd.ops.internship.dev" target="_blank" style="display:none;">Open</a>',
-                    unsafe_allow_html=True
-                )
-                st.info("🌐 Opening ArgoCD UI: https://argocd.ops.internship.dev")
-        else:
-            st.markdown('<div style="height:38px;"></div>', unsafe_allow_html=True)
-    
-    with col3:
-        if not st.session_state.get("argocd_deployed", False):
-            if st.button("🚀 Deploy ArgoCD", type="primary", use_container_width=True):
-                st.session_state.argocd_deployed = True
-                st.success("✓ ArgoCD deployed successfully")
+    if not is_unlocked:
+        reason = argocd_gate.get("reason", "Prerequisites not met")
+        st.warning(f"**Prerequisite Missing:** {reason}", icon="⚠️")
+        
+        target_page = "Kubernetes" if "Kubernetes" in reason else "Longhorn" if "Longhorn" in reason else None
+        if target_page:
+            if st.button(f"Go to {target_page}", type="primary"):
+                st.session_state.nav = target_page
                 st.rerun()
+        small_spacer()
+
+    # ── action bar ─────────────────────────────────────────────────────────────
+    _, c2, c3 = st.columns([3, 1, 1])
+    with c2:
+        if status == "deployed" and st.button("Open Web UI", use_container_width=True):
+            st.info("Navigate to http://<argocd-worker-ip> in your browser.")
+    with c3:
+        if status not in ("deployed", "running"):
+            if st.button("Deploy ArgoCD", type="primary", use_container_width=True, disabled=not is_unlocked):
+                try:
+                    job = deploy_component("argocd")
+                    st.session_state["argocd_job_id"] = job["id"]
+                    st.rerun()
+                except _requests.HTTPError as e:
+                    st.error(str(e))
         else:
-            st.markdown(f'{status_badge("Deployed")}', unsafe_allow_html=True)
-    
-    st.markdown("<div style='margin-bottom:1.5rem;'></div>", unsafe_allow_html=True)
+            st.markdown(status_badge(status.title()), unsafe_allow_html=True)
 
-    # Top Metrics
-    col1, col2, col3, col4 = st.columns(4)
-    
-    with col1:
-        metric_card(title="Total Applications", value="24")
-    
-    with col2:
-        metric_card(
-            title="Health Status",
-            value="22",
-            badge_text="Healthy",
-            badge_kind="green"
-        )
-    
-    with col3:
-        metric_card(
-            title="Sync Status",
-            value="3",
-            badge_text="Out of Sync",
-            badge_kind="red"
-        )
-    
-    with col4:
-        metric_card(title="Clusters Connected", value="06")
+    _status_banner(comp)
 
-    st.markdown("####")
-    
-    left, right = st.columns([1, 1.6])
-    apps = md.argocd_apps()
-    
-    # Left column - Application Registry
+    # ── Verify Button ─────────────────────────────────────────────────────────
+    if status == "deployed":
+        checking = st.session_state.get("argocd_verify_checking", False)
+        if st.button("Verify ArgoCD Health", disabled=checking, type="secondary"):
+            st.session_state.argocd_verify_checking = True
+            st.rerun()
+
+        if checking:
+            with st.spinner("Checking ArgoCD pods and services..."):
+                try:
+                    res = verify_health("argocd")
+                    st.session_state.argocd_verify_result = res
+                except Exception as exc:
+                    st.session_state.argocd_verify_result = {"verified": False, "error": str(exc)}
+                st.session_state.argocd_verify_checking = False
+                st.rerun()
+
+        verify_res = st.session_state.get("argocd_verify_result")
+        if verify_res:
+            if verify_res.get("verified"):
+                st.success("✅ ArgoCD is running and accessible.")
+            else:
+                st.error(f"❌ Health check failed: {verify_res.get('error', 'Unknown error')}")    
+    # ── Node Selector (before deployment) ─────────────────────────────────────
+    if status == "remaining" and is_unlocked:
+        small_spacer()
+        st.markdown("---")
+        selected_node = render_node_selector("argocd", "Select Deployment Target Node")
+        if selected_node:
+            st.session_state.argocd_target_node = selected_node
+        small_spacer()
+
+    # ── component info ──────────────────────────────────────────────────────────
+    left, right = st.columns(2)
     with left:
-        st.markdown('<div class="sf-card-title">Application Registry</div>', unsafe_allow_html=True)
-        st.caption("Select an application to view details")
-        
-        selected = st.selectbox(
-            "Applications",
-            apps["Application"].tolist(),
-            label_visibility="collapsed"
-        )
-        
-        st.markdown("####")
-        
-        for _, row in apps.iterrows():
-            is_selected = row["Application"] == selected
-            
-            health_kind = "green" if row["Health"] == "Healthy" else "red"
-            sync_kind = "green" if row["Sync"] == "Synced" else "red"
-            
-            bg_color = "#F6F3FC" if is_selected else "transparent"
-            
-            st.markdown(
-                f'<div style="background:{bg_color};padding:8px 12px;border-radius:8px;margin-bottom:8px;">'
-                f'<b>{row["Application"]}</b><br>'
-                f'<span class="sf-metric-sub">{row["Cluster"]}</span><br>'
-                f'<div style="margin-top:6px;">'
-                f'{status_badge(row["Health"])} '
-                f'{status_badge(row["Sync"])}'
-                f'</div></div>',
-                unsafe_allow_html=True
-            )
-
-    # Right column - Application Details
+        st.markdown(
+            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
+            "padding:1.2rem 1.4rem;'>"
+            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Component</div>"
+            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Name:</b> {comp['name']}</div>"
+            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Folder:</b> <code>{comp['folder']}</code></div>"
+            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Status:</b> {status}</div>"
+            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Description:</b> {comp['description']}</div>"
+            "</div>", unsafe_allow_html=True)
     with right:
-        row = apps[apps["Application"] == selected].iloc[0]
-        
-        st.markdown(f'<div class="sf-card">', unsafe_allow_html=True)
-        st.markdown(f'### {row["Application"]}')
-        st.caption(f'🔗 github.com/org/{row["Application"]}.git')
-        
-        col1, col2 = st.columns(2)
-        with col1:
-            st.button("🔄 Sync", type="primary", use_container_width=True)
-        with col2:
-            st.button("🗑️ Delete", use_container_width=True)
-        
-        st.markdown('</div>', unsafe_allow_html=True)
-        
-        st.markdown("####")
-        st.markdown('<div class="sf-card-title">Resource Topology</div>', unsafe_allow_html=True)
-        
-        # Simple topology visualization
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(
-            x=[0, 1, 2, 2, 2],
-            y=[1, 1, 2, 1, 0],
-            mode="markers+text",
-            text=[row["Application"], "deployment", "pod-1", "service", "endpoints"],
-            textposition="top center",
-            marker=dict(size=25, color=[PURPLE, "#B9A8ED", GREEN, "#B9A8ED", "#B9A8ED"]),
-        ))
-        
-        # Draw connections
-        for a, b in [(0, 1), (1, 2), (1, 3), (3, 4)]:
-            x_coords = [0, 1, 2, 2, 2]
-            y_coords = [1, 1, 2, 1, 0]
-            fig.add_shape(
-                type="line",
-                x0=x_coords[a], y0=y_coords[a],
-                x1=x_coords[b], y1=y_coords[b],
-                line=dict(color="#D9CCF5", width=2)
-            )
-        
-        fig.update_xaxes(visible=False)
-        fig.update_yaxes(visible=False)
-        st.plotly_chart(styled_chart(fig, 220), use_container_width=True, config={"displayModeBar": False})
-        
-        st.markdown("####")
-        console_logs(md.argocd_sync_events(), max_height=200, title="Recent Sync Events")
+        st.markdown(
+            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
+            "padding:1.2rem 1.4rem;'>"
+            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Access</div>"
+            "<div style='font-size:0.85rem;color:#5A5278;'><b>URL:</b> http://&lt;argocd-worker-ip&gt;</div>"
+            "<div style='font-size:0.85rem;color:#5A5278;margin-top:8px;'>"
+            "Default admin password: <code>kubectl -n argocd get secret argocd-initial-admin-secret "
+            "-o jsonpath=\"{.data.password}\" | base64 -d</code></div>"
+            "</div>", unsafe_allow_html=True)
+
+    large_spacer()
+
+    # ── live logs ──────────────────────────────────────────────────────────────
+    active_job = st.session_state.get("argocd_job_id") or job_id
+    if active_job:
+        st.markdown("**Deployment Logs**")
+        try:
+            data = get_job_logs(active_job, offset=0)
+            lines = [(str(i), "INFO", l) for i, l in enumerate(data.get("lines", []))]
+            console_logs(lines, max_height=380, title="")
+            if data.get("status") == "running":
+                time.sleep(3)
+                st.rerun()
+        except Exception:
+            st.info("Logs not available yet.")
+    else:
+        st.info("Deploy ArgoCD to see live logs here.")

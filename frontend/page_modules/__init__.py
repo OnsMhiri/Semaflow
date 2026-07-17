@@ -6,6 +6,7 @@ Each page is self-contained and organized.
 """
 
 from .overview import render_overview
+from .bootstrap import render_bootstrap
 from .cluster import render_cluster
 from .gitlab import render_gitlab
 from .sonarqube import render_sonarqube
@@ -17,6 +18,7 @@ from .settings import render_settings
 
 __all__ = [
     'render_overview',
+    'render_bootstrap',
     'render_cluster',
     'render_gitlab',
     'render_sonarqube',

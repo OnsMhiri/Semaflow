@@ -9,8 +9,8 @@
 - name: Initialize control-plane with kubeadm
   command: >
     kubeadm init
-    --apiserver-advertise-address={{ ansible_default_ipv4.address }}
-    --apiserver-cert-extra-sans={{ ansible_hostname }}
+    --apiserver-advertise-address={{ ansible_host }}
+    --apiserver-cert-extra-sans={{ ansible_hostname }},{{ ansible_host }}
     --pod-network-cidr={{ pod_network_cidr }}
     --node-name {{ ansible_hostname }}
   when: not kubeadm_admin_conf.stat.exists
