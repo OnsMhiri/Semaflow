@@ -63,7 +63,14 @@ def _init_state():
     # Initialize session from query params (persists across refresh)
     init_session()
     
-    # Other state variables
+    # Handle navigation via query params (e.g. from clickable cards)
+    nav_param = st.query_params.get("nav")
+    if nav_param:
+        st.session_state.nav = nav_param
+        # Remove nav param so it doesn't stick around on subsequent clicks
+        if "nav" in st.query_params:
+            del st.query_params["nav"]
+    
     st.session_state.setdefault("nav", "Overview")
     st.session_state.setdefault("dark_mode", False)
 

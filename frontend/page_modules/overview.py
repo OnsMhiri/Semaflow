@@ -16,6 +16,7 @@ import streamlit as st
 from components import page_header, metric_card, small_spacer, large_spacer
 from utils.api_client import BASE_URL, get_platform_status, list_components, list_jobs
 
+import urllib.parse
 import requests as _req
 
 # ── tool config ───────────────────────────────────────────────────────────────
@@ -202,6 +203,20 @@ def render_overview():
         "Platform Components</div>",
         unsafe_allow_html=True,
     )
+    
+    st.markdown("""
+    <style>
+    /* Add a subtle hover effect to make the cards feel clickable */
+    .comp-card {
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .comp-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 16px rgba(124,58,237,0.12) !important;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+    
     small_spacer()
 
     _BADGE = {
@@ -223,32 +238,37 @@ def render_overview():
             updated    = (comp.get("last_updated") or "")[:10] or "—"
 
             with col:
+                # We use an HTML anchor tag to trigger navigation via query parameters
+                # Must preserve existing session query params to avoid logout!
+                current_params = dict(st.query_params)
+                for _k in ["user", "name", "ts"]:
+                    current_params.pop(_k, None)
+                current_params["nav"] = _LABELS[name]
+                qs = urllib.parse.urlencode(current_params)
+                
                 st.markdown(
                     f"""
-                    <div style="background:#fff;border:1px solid #E0D8F5;
-                                border-left:4px solid {color};border-radius:14px;
-                                padding:1rem 1.1rem;min-height:115px;">
-                      <div style="display:flex;justify-content:space-between;
-                                  align-items:center;margin-bottom:8px;">
-                        <div style="display:flex;align-items:center;gap:7px;">
-                          <span style="font-size:1.3rem;">{_ICONS[name]}</span>
-                          <span style="font-weight:700;font-size:0.9rem;
-                                       color:#221C33;">{_LABELS[name]}</span>
+                    <a href="/?{qs}" target="_self" style="text-decoration:none; color:inherit; display:block;">
+                        <div class="comp-card" style="background:#fff;border:1px solid #E0D8F5;
+                                    border-left:4px solid {color};border-radius:14px;
+                                    padding:1rem 1.1rem;min-height:115px;cursor:pointer;">
+                          <div style="display:flex;justify-content:space-between;
+                                      align-items:center;margin-bottom:8px;">
+                            <div style="display:flex;align-items:center;gap:7px;">
+                              <span style="font-size:1.3rem;">{_ICONS[name]}</span>
+                              <span style="font-weight:700;font-size:0.9rem;
+                                           color:#221C33;">{_LABELS[name]}</span>
+                            </div>
+                            <span style="background:{badge_color}22;color:{badge_color};
+                                         border:1px solid {badge_color}55;border-radius:20px;
+                                         font-size:0.7rem;font-weight:700;padding:2px 9px;">
+                              {status.upper()}
+                            </span>
+                          </div>
+                          <div style="font-size:0.78rem;color:#8B85A0;
+                                      margin-bottom:6px;line-height:1.4;">{_DESC[name]}</div>
                         </div>
-                        <span style="background:{badge_color}22;color:{badge_color};
-                                     border:1px solid {badge_color}55;border-radius:20px;
-                                     font-size:0.7rem;font-weight:700;padding:2px 9px;">
-                          {status.upper()}
-                        </span>
-                      </div>
-                      <div style="font-size:0.78rem;color:#8B85A0;
-                                  margin-bottom:6px;line-height:1.4;">{_DESC[name]}</div>
-                      <div style="font-size:0.68rem;color:#C4BFDA;">
-                        last job: <code style="font-size:0.66rem;">
-                        {job_id[:14] if job_id != "—" else "—"}</code>
-                        &nbsp;·&nbsp; {updated}
-                      </div>
-                    </div>
+                    </a>
                     """,
                     unsafe_allow_html=True,
                 )

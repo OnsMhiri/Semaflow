@@ -226,3 +226,146 @@ def provision_gitlab_users(repo_root: Path) -> dict:
         result["created"], result["skipped"], result["failed"],
     )
     return result
+
+
+# ── GitLab project / pipeline proxy ──────────────────────────────────────────
+
+def _gitlab_api(repo_root: Path) -> tuple:
+    """
+    Return (api_base_url, headers) for GitLab API calls.
+    Raises RuntimeError if PAT or host is unavailable.
+    """
+    pat = _read_pat()
+    if not pat:
+        raise RuntimeError(f"GitLab PAT file missing or empty: {_PAT_FILE}")
+
+    host = _gitlab_host_from_inventory(repo_root)
+    if not host:
+        raise RuntimeError("Cannot resolve GitLab host from inventory/hosts.yml")
+
+    port_suffix = f":{_GITLAB_PORT}" if _GITLAB_PORT not in (80, 443) else ""
+    scheme = "https" if _GITLAB_PORT == 443 else "http"
+    api = f"{scheme}://{host}{port_suffix}/api/v4"
+    headers = {"PRIVATE-TOKEN": pat, "Content-Type": "application/json"}
+    return api, headers
+
+
+def list_user_gitlab_projects(repo_root: Path, username: str) -> list:
+    """
+    List all GitLab projects owned by *username*.
+    Uses the `sudo` parameter so the root PAT can impersonate any user.
+    Returns a list of dicts: [{id, name, path_with_namespace, http_url_to_repo,
+                               default_branch, web_url}, ...]
+    """
+    api, headers = _gitlab_api(repo_root)
+    try:
+        resp = requests.get(
+            f"{api}/projects",
+            params={"owned": "true", "sudo": username, "per_page": 100},
+            headers=headers,
+            timeout=15,
+        )
+        resp.raise_for_status()
+        projects = resp.json()
+        return [
+            {
+                "id": p["id"],
+                "name": p["name"],
+                "path_with_namespace": p["path_with_namespace"],
+                "http_url_to_repo": p["http_url_to_repo"],
+                "default_branch": p.get("default_branch", "main"),
+                "web_url": p["web_url"],
+            }
+            for p in projects
+        ]
+    except Exception as exc:
+        log.error("Failed to list GitLab projects for '%s': %s", username, exc)
+        return []
+
+
+def get_gitlab_project_detail(repo_root: Path, gl_project_id: int) -> dict:
+    """
+    Fetch a single GitLab project by ID.
+    Returns {id, name, default_branch, web_url, http_url_to_repo, ...}.
+    """
+    api, headers = _gitlab_api(repo_root)
+    resp = requests.get(
+        f"{api}/projects/{gl_project_id}",
+        headers=headers,
+        timeout=15,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_gitlab_pipelines(repo_root: Path, gl_project_id: int, per_page: int = 10) -> list:
+    """
+    Fetch the most recent pipelines for a GitLab project.
+    Returns [{id, status, ref, sha, created_at, updated_at, web_url}, ...].
+    """
+    api, headers = _gitlab_api(repo_root)
+    try:
+        resp = requests.get(
+            f"{api}/projects/{gl_project_id}/pipelines",
+            params={"per_page": per_page, "order_by": "updated_at", "sort": "desc"},
+            headers=headers,
+            timeout=15,
+        )
+        resp.raise_for_status()
+        return resp.json()
+    except Exception as exc:
+        log.error("Failed to fetch pipelines for project %s: %s", gl_project_id, exc)
+        return []
+
+
+def get_gitlab_pipeline_jobs(repo_root: Path, gl_project_id: int, pipeline_id: int) -> list:
+    """
+    Fetch the jobs (stages) for a specific pipeline run.
+    Returns [{id, name, stage, status, created_at, started_at, finished_at, web_url}, ...].
+    """
+    api, headers = _gitlab_api(repo_root)
+    try:
+        resp = requests.get(
+            f"{api}/projects/{gl_project_id}/pipelines/{pipeline_id}/jobs",
+            params={"per_page": 100},
+            headers=headers,
+            timeout=15,
+        )
+        resp.raise_for_status()
+        return resp.json()
+    except Exception as exc:
+        log.error("Failed to fetch pipeline jobs for project %s pipeline %s: %s",
+                  gl_project_id, pipeline_id, exc)
+        return []
+
+
+def get_gitlab_project_branches(repo_root: Path, gl_project_id: int) -> list:
+    """
+    Fetch all branches for a GitLab project.
+    Returns [{name, commit, protected, default, ...}, ...].
+    """
+    api, headers = _gitlab_api(repo_root)
+    try:
+        resp = requests.get(
+            f"{api}/projects/{gl_project_id}/repository/branches",
+            params={"per_page": 100},
+            headers=headers,
+            timeout=15,
+        )
+        resp.raise_for_status()
+        branches = resp.json()
+        return [
+            {
+                "name": b["name"],
+                "protected": b.get("protected", False),
+                "default": b.get("default", False),
+                "commit": {
+                    "id": b["commit"]["id"][:8] if b.get("commit") else "",
+                    "message": b["commit"]["message"] if b.get("commit") else "",
+                }
+            }
+            for b in branches
+        ]
+    except Exception as exc:
+        log.error("Failed to fetch branches for project %s: %s", gl_project_id, exc)
+        return []

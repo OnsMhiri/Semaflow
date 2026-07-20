@@ -1,12 +1,25 @@
 ---
-- name: Add Longhorn Helm repository
-  command: helm repo add {{ longhorn_helm_repo_name }} {{ longhorn_helm_repo_url }}
-  register: helm_repo_add
-  changed_when: "'has been added' in helm_repo_add.stdout"
-  failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+- name: Download Longhorn manifest locally on Ansible controller
+  get_url:
+    url: "https://raw.githubusercontent.com/longhorn/longhorn/{{ longhorn_version }}/deploy/longhorn.yaml"
+    dest: "/tmp/longhorn-{{ longhorn_version }}.yaml"
+    mode: '0644'
+  delegate_to: localhost
+  become: no
 
-- name: Update Helm repositories
-  command: helm repo update
+- name: Replace hardcoded namespace in manifest
+  replace:
+    path: "/tmp/longhorn-{{ longhorn_version }}.yaml"
+    regexp: 'namespace: longhorn-system'
+    replace: 'namespace: {{ longhorn_namespace }}'
+  delegate_to: localhost
+  become: no
+
+- name: Copy Longhorn manifest to target node
+  copy:
+    src: "/tmp/longhorn-{{ longhorn_version }}.yaml"
+    dest: /tmp/longhorn.yaml
+    mode: '0644'
 
 - name: Create longhorn-system namespace
   command: kubectl create namespace {{ longhorn_namespace }}
@@ -14,15 +27,10 @@
   changed_when: ns_create.rc == 0
   failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
 
-- name: Install/upgrade Longhorn via Helm
-  command: >
-    helm upgrade --install {{ longhorn_helm_release_name }}
-    {{ longhorn_helm_chart }}
-    --namespace {{ longhorn_namespace }}
-    --set defaultSettings.defaultReplicaCount={{ longhorn_replica_count }}
-    --set persistence.defaultClassReplicaCount={{ longhorn_replica_count }}
-  register: helm_install
-  changed_when: "'STATUS: deployed' in helm_install.stdout"
+- name: Install Longhorn via kubectl
+  command: kubectl apply -f /tmp/longhorn.yaml
+  register: kubectl_apply
+  changed_when: "'created' in kubectl_apply.stdout or 'configured' in kubectl_apply.stdout"
 
 - name: Wait for Longhorn manager pods to be running
   command: >

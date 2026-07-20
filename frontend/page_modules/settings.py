@@ -46,7 +46,7 @@ def render_settings():
     username  = st.session_state.get("username", "")
     full_name = st.session_state.get("full_name", "") or username
 
-    page_header("Settings", "Your profile and platform information", icon="⚙️")
+    page_header("Settings", "View your account details and platform configuration", icon="⚙️")
 
     # ── User Profile ──────────────────────────────────────────────────────────
     st.markdown(

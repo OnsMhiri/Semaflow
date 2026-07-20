@@ -9,7 +9,7 @@ import requests as _requests
 import streamlit as st
 
 from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card
-from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health
+from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health, get_component_ip
 
 
 def _status_banner(comp):
@@ -20,26 +20,23 @@ def _status_banner(comp):
             "<div style='background:#E7F9F0;border:1px solid #12B76A;border-radius:10px;"
             "padding:12px;margin-bottom:1rem;'>"
             f"<b style='color:#0D9456;'>ArgoCD is deployed</b>"
-            f"<span style='color:#0D9456;font-size:0.82rem;margin-left:12px;'>last job: {job_id}</span>"
             "</div>", unsafe_allow_html=True)
     elif status == "running":
         st.markdown(
             "<div style='background:#EFF6FF;border:1px solid #3B82F6;border-radius:10px;"
             "padding:12px;margin-bottom:1rem;'>"
             f"<b style='color:#1D4ED8;'>Deployment in progress…</b>"
-            f"<span style='color:#1D4ED8;font-size:0.82rem;margin-left:12px;'>job: {job_id}</span>"
             "</div>", unsafe_allow_html=True)
     elif status == "failed":
         st.markdown(
             "<div style='background:#FEF2F2;border:1px solid #EF4444;border-radius:10px;"
             "padding:12px;margin-bottom:1rem;'>"
             f"<b style='color:#DC2626;'>Last deployment failed</b>"
-            f"<span style='color:#DC2626;font-size:0.82rem;margin-left:12px;'>job: {job_id}</span>"
             "</div>", unsafe_allow_html=True)
 
 
 def render_argocd():
-    page_header("ArgoCD", "GitOps continuous delivery", icon="🐙")
+    page_header("ArgoCD", "Deploy and access your GitOps continuous delivery engine", icon="🐙")
 
     try:
         comp = get_component("argocd")
@@ -67,10 +64,7 @@ def render_argocd():
         small_spacer()
 
     # ── action bar ─────────────────────────────────────────────────────────────
-    _, c2, c3 = st.columns([3, 1, 1])
-    with c2:
-        if status == "deployed" and st.button("Open Web UI", use_container_width=True):
-            st.info("Navigate to http://<argocd-worker-ip> in your browser.")
+    _, c3 = st.columns([3, 1])
     with c3:
         if status not in ("deployed", "running"):
             if st.button("Deploy ArgoCD", type="primary", use_container_width=True, disabled=not is_unlocked):
@@ -117,30 +111,38 @@ def render_argocd():
             st.session_state.argocd_target_node = selected_node
         small_spacer()
 
-    # ── component info ──────────────────────────────────────────────────────────
-    left, right = st.columns(2)
-    with left:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Component</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Name:</b> {comp['name']}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Folder:</b> <code>{comp['folder']}</code></div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Status:</b> {status}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Description:</b> {comp['description']}</div>"
-            "</div>", unsafe_allow_html=True)
-    with right:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Access</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;'><b>URL:</b> http://&lt;argocd-worker-ip&gt;</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;margin-top:8px;'>"
-            "Default admin password: <code>kubectl -n argocd get secret argocd-initial-admin-secret "
-            "-o jsonpath=\"{.data.password}\" | base64 -d</code></div>"
-            "</div>", unsafe_allow_html=True)
-
-    large_spacer()
+    # ── component access (if deployed) ────────────────────────────────────────
+    if status == "deployed":
+        st.markdown("### Access ArgoCD")
+        ip = get_component_ip("argocd")
+        st.link_button("🐙 Open ArgoCD UI", f"http://{ip}", type="primary", use_container_width=True)
+        
+        try:
+            from utils.api_client import get_argocd_credentials
+            creds = get_argocd_credentials()
+            pwd = creds.get("password")
+            
+            st.markdown(
+                f"""
+                <div style='background:#F8F9FA;padding:1.5rem;border-radius:12px;
+                            border:1px solid #E9ECEF;margin-top:1rem;margin-bottom:2rem;
+                            box-shadow: 0 4px 12px rgba(0,0,0,0.03);'>
+                    <div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;'>
+                        <span style='color:#495057; font-size:0.95rem; font-weight:600;'>Username</span>
+                        <code style='font-size:1.1rem; padding:4px 8px; background:#fff; border:1px solid #dee2e6; border-radius:6px; color:#212529;'>admin</code>
+                    </div>
+                    <div style='display:flex; justify-content:space-between; align-items:center;'>
+                        <span style='color:#495057; font-size:0.95rem; font-weight:600;'>Initial Password</span>
+                        <code style='font-size:1.1rem; padding:4px 8px; background:#fff; border:1px solid #dee2e6; border-radius:6px; color:#E02424;'>{pwd}</code>
+                    </div>
+                    <div style='margin-top:12px; font-size:0.85em; color:#6C757D; text-align:center;'>
+                        <i>This password was automatically retrieved from your Kubernetes cluster.</i>
+                    </div>
+                </div>
+                """, unsafe_allow_html=True
+            )
+        except Exception as e:
+            st.error(f"Could not fetch ArgoCD credentials: {e}")
 
     # ── live logs ──────────────────────────────────────────────────────────────
     active_job = st.session_state.get("argocd_job_id") or job_id

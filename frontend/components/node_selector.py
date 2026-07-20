@@ -28,15 +28,46 @@ def render_node_selector(key: str, label: str = "Select Target Node") -> str:
         error = nodes_data.get("error")
         
         if error:
-            st.error(f"Could not fetch cluster nodes: {error}")
+            # Show friendly message instead of raw SSH/connection errors
+            st.markdown(
+                "<div style='background:#FFF7E6;border:1.5px solid #F79009;border-radius:12px;"
+                "padding:1rem 1.2rem;display:flex;align-items:flex-start;gap:0.8rem;margin-bottom:0.5rem;'>"
+                "<div style='font-size:1.5rem;'>⚠️</div>"
+                "<div>"
+                "<div style='font-weight:700;color:#B45309;margin-bottom:2px;'>Cluster Not Reachable</div>"
+                "<div style='font-size:0.82rem;color:#92400E;'>The Kubernetes cluster is not responding. "
+                "Make sure all VMs are running and the cluster is fully deployed before selecting a node.</div>"
+                "</div></div>",
+                unsafe_allow_html=True
+            )
             return ""
         
         if not nodes:
-            st.warning("No nodes available. Deploy Kubernetes cluster first.")
+            st.markdown(
+                "<div style='background:#EFF6FF;border:1.5px solid #3B82F6;border-radius:12px;"
+                "padding:1rem 1.2rem;display:flex;align-items:flex-start;gap:0.8rem;margin-bottom:0.5rem;'>"
+                "<div style='font-size:1.5rem;'>ℹ️</div>"
+                "<div>"
+                "<div style='font-weight:700;color:#1D4ED8;margin-bottom:2px;'>No Nodes Found</div>"
+                "<div style='font-size:0.82rem;color:#1E40AF;'>No cluster nodes are available yet. "
+                "Deploy the Kubernetes cluster first.</div>"
+                "</div></div>",
+                unsafe_allow_html=True
+            )
             return ""
         
-    except Exception as e:
-        st.error(f"Failed to fetch nodes: {str(e)}")
+    except Exception:
+        st.markdown(
+            "<div style='background:#FFF7E6;border:1.5px solid #F79009;border-radius:12px;"
+            "padding:1rem 1.2rem;display:flex;align-items:flex-start;gap:0.8rem;margin-bottom:0.5rem;'>"
+            "<div style='font-size:1.5rem;'>⚠️</div>"
+            "<div>"
+            "<div style='font-weight:700;color:#B45309;margin-bottom:2px;'>Unable to Fetch Nodes</div>"
+            "<div style='font-size:0.82rem;color:#92400E;'>Could not connect to the cluster. "
+            "Check that the backend is running and inventory is configured.</div>"
+            "</div></div>",
+            unsafe_allow_html=True
+        )
         return ""
     
     # Filter to worker nodes only (don't allow deployment on control plane)

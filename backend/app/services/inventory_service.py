@@ -102,3 +102,86 @@ class InventoryService:
         if not self.inventory_path.exists():
             return ""
         return self.inventory_path.read_text(encoding="utf-8")
+
+    # -- K8s group_vars management -----------------------------------------
+
+    def _k8s_group_vars_path(self) -> Path:
+        return self.repo_root / "ansible-k8s" / "group_vars" / "all.yml"
+
+    def _longhorn_group_vars_path(self) -> Path:
+        return self.repo_root / "ansible-longhorn" / "group_vars" / "all.yml"
+
+    def read_k8s_group_vars(self) -> dict:
+        """Read current K8s configuration from ansible-k8s/group_vars/all.yml."""
+        path = self._k8s_group_vars_path()
+        if not path.exists():
+            return {}
+        with open(path, "r", encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+
+        # Extract calico version from manifest URL
+        calico_url = data.get("calico_manifest_url", "")
+        calico_version = "v3.27.3"  # default
+        if "/calico/" in calico_url:
+            import re
+            match = re.search(r"/calico/(v[\d.]+)/", calico_url)
+            if match:
+                calico_version = match.group(1)
+        
+        return {
+            "kubernetes_version": data.get("kubernetes_series", "v1.32"),
+            "containerd_version": data.get("containerd_version", "2.0.4"),
+            "calico_version": calico_version,
+            "pod_cidr": data.get("pod_network_cidr", "192.168.0.0/16"),
+            "service_cidr": data.get("service_cidr", "10.96.0.0/12"),
+        }
+
+    def update_k8s_group_vars(
+        self,
+        kubernetes_version: str,
+        containerd_version: str,
+        calico_version: str,
+        pod_cidr: str,
+        service_cidr: str,
+    ) -> dict:
+        """Update ansible-k8s/group_vars/all.yml with validated values."""
+        path = self._k8s_group_vars_path()
+
+        # Read existing to preserve fields we don't manage
+        existing = {}
+        if path.exists():
+            with open(path, "r", encoding="utf-8") as fh:
+                existing = yaml.safe_load(fh) or {}
+
+        # Reconstruct calico manifest URL from version
+        calico_url = (
+            f"https://raw.githubusercontent.com/projectcalico/calico/"
+            f"{calico_version}/manifests/calico.yaml"
+        )
+
+        # Update managed fields
+        existing["kubernetes_series"] = kubernetes_version
+        existing["containerd_version"] = containerd_version
+        existing["calico_manifest_url"] = calico_url
+        existing["pod_network_cidr"] = pod_cidr
+        existing["service_cidr"] = service_cidr
+
+        # Write back
+        path.parent.mkdir(parents=True, exist_ok=True)
+        header = (
+            "---\n"
+            "# ============================================================\n"
+            "# Global Variables for Kubernetes Cluster Deployment\n"
+            "# Generated/updated by the SemaFlow Platform API.\n"
+            "# ============================================================\n\n"
+        )
+        raw = header + yaml.dump(existing, sort_keys=False, default_flow_style=False)
+        path.write_text(raw, encoding="utf-8")
+
+        return {
+            "kubernetes_version": kubernetes_version,
+            "containerd_version": containerd_version,
+            "calico_version": calico_version,
+            "pod_cidr": pod_cidr,
+            "service_cidr": service_cidr,
+        }

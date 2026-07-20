@@ -79,6 +79,19 @@ def set_inventory(payload: dict) -> dict:
     resp.raise_for_status()
     return resp.json()
 
+def get_cluster_config() -> dict:
+    """GET /cluster/config"""
+    resp = requests.get(_url("/cluster/config"), timeout=10)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def save_cluster_config(payload: dict) -> dict:
+    """POST /cluster/config"""
+    resp = requests.post(_url("/cluster/config"), json=payload, timeout=10)
+    resp.raise_for_status()
+    return resp.json()
+
 
 # ---------------------------------------------------------------------------
 # Platform status & components
@@ -259,16 +272,18 @@ def protect_branch(project_id: str) -> dict:
     return resp.json()
 
 
-def update_stage(project_id: str, stage_name: str, payload: dict) -> dict:
-    """PATCH /projects/{id}/stages/{name} — update a pipeline stage."""
-    resp = requests.patch(
-        _url(f"/projects/{project_id}/stages/{stage_name}"),
-        json=payload, timeout=10,
+def update_project_branch(project_id: str, new_branch: str) -> dict:
+    """
+    PUT /projects/{id}/branch?branch={new_branch}
+    Update the tracked branch for a project (local record only).
+    """
+    resp = requests.put(
+        _url(f"/projects/{project_id}/branch"),
+        params={"branch": new_branch},
+        timeout=10,
     )
     resp.raise_for_status()
     return resp.json()
-
-
 def list_workflows() -> list:
     """GET /workflows — list all active workflows (if endpoint exists)."""
     try:
@@ -315,5 +330,111 @@ def get_gate_status(owner: str = "") -> dict:
     owner = owner or _get_owner()
     params = {"owner": owner} if owner else {}
     resp = requests.get(_url("/health/gates"), params=params, timeout=15)
+    resp.raise_for_status()
+    return resp.json()
+
+def get_component_ip(component_name: str) -> str:
+    """Attempt to resolve the component's assigned worker IP from the inventory."""
+    try:
+        inv = get_inventory().get("parsed", {})
+        hosts = inv.get("all", {}).get("children", {}).get(f"{component_name}_node", {}).get("hosts", {})
+        if not hosts:
+            return "<assigned-node-ip>"
+        target_node = list(hosts.keys())[0]
+        
+        workers = inv.get("all", {}).get("children", {}).get("k8s_cluster", {}).get("children", {}).get("workers", {}).get("hosts", {})
+        ip = workers.get(target_node, {}).get("ansible_host")
+        if ip:
+            return ip
+        return "<assigned-node-ip>"
+    except Exception:
+        return "<assigned-node-ip>"
+
+
+def get_gitlab_credentials(username: str = "") -> dict:
+    """
+    GET /auth/gitlab-credentials?username=...
+    Returns {username, email, gitlab_password} for the current user.
+    gitlab_password is the auto-generated temp password from GitLab provisioning.
+    """
+    username = username or _get_owner()
+    resp = requests.get(
+        _url("/auth/gitlab-credentials"),
+        params={"username": username},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_argocd_credentials() -> dict:
+    """
+    GET /auth/argocd-credentials
+    Returns {username, password} for ArgoCD admin.
+    """
+    resp = requests.get(
+        _url("/auth/argocd-credentials"),
+        timeout=25,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+
+# ---------------------------------------------------------------------------
+# GitLab project / pipeline proxy
+# ---------------------------------------------------------------------------
+
+def list_gitlab_projects(username: str = "") -> list:
+    """
+    GET /gitlab/projects?username=...
+    Returns list of GitLab projects owned by the user.
+    """
+    username = username or _get_owner()
+    resp = requests.get(
+        _url("/gitlab/projects"),
+        params={"username": username},
+        timeout=15,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_gitlab_pipelines(gl_project_id: int, per_page: int = 10) -> list:
+    """
+    GET /gitlab/projects/{id}/pipelines
+    Returns list of recent pipeline runs for a GitLab project.
+    """
+    resp = requests.get(
+        _url(f"/gitlab/projects/{gl_project_id}/pipelines"),
+        params={"per_page": per_page},
+        timeout=15,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_gitlab_pipeline_jobs(gl_project_id: int, pipeline_id: int) -> list:
+    """
+    GET /gitlab/projects/{id}/pipelines/{pipeline_id}/jobs
+    Returns list of jobs (stages) for a specific pipeline run.
+    """
+    resp = requests.get(
+        _url(f"/gitlab/projects/{gl_project_id}/pipelines/{pipeline_id}/jobs"),
+        timeout=15,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_gitlab_project_branches(gl_project_id: int) -> list:
+    """
+    GET /gitlab/projects/{id}/branches
+    Returns list of branches for a GitLab project.
+    """
+    resp = requests.get(
+        _url(f"/gitlab/projects/{gl_project_id}/branches"),
+        timeout=15,
+    )
     resp.raise_for_status()
     return resp.json()

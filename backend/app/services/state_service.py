@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 from uuid import uuid4
 
-from ..models import PipelineIssue, PipelineStage, ProjectRecord
+from ..models import ProjectRecord
 
 # Generic remediation hints keyed by common pipeline stage names. Falls back
 # to a sensible default when the stage name isn't recognised.
@@ -369,23 +369,31 @@ class StateService:
         return projects
 
     def create_project(self, name: str, repo_url: str, branch: str,
-                       stages: List[str], protect_branch: bool = False,
+                       gitlab_project_id: Optional[int] = None,
+                       protect_branch: bool = False,
                        owner: str = "") -> ProjectRecord:
         project_id = str(uuid4())[:8]
         now = _now()
-        pipeline = [PipelineStage(name=stage, status="pending", updated_at=now) for stage in stages]
         project = ProjectRecord(
             id=project_id,
             name=name,
             repo_url=repo_url,
             branch=branch,
+            gitlab_project_id=gitlab_project_id,
             branch_protected=protect_branch,
             owner=owner,
-            pipeline=pipeline,
-            issues=[],
             created_at=now,
             updated_at=now,
         )
+        with self._lock:
+            self.projects[project_id] = project
+            self._save()
+        return project
+
+    def update_project_branch(self, project_id: str, new_branch: str) -> ProjectRecord:
+        project = self.projects[project_id]
+        project.branch = new_branch
+        project.updated_at = _now()
         with self._lock:
             self.projects[project_id] = project
             self._save()
@@ -402,42 +410,3 @@ class StateService:
 
     def get_project(self, project_id: str) -> ProjectRecord:
         return self.projects[project_id]
-
-    def update_stage(
-        self, project_id: str, stage_name: str, status: str, details: Optional[str] = None
-    ) -> ProjectRecord:
-        project = self.projects[project_id]
-        now = _now()
-        found = False
-        for stage in project.pipeline:
-            if stage.name == stage_name:
-                stage.status = status  # type: ignore[assignment]
-                stage.updated_at = now
-                stage.details = details
-                found = True
-                break
-        if not found:
-            raise KeyError(f"Stage '{stage_name}' not found in project {project_id}")
-
-        project.issues = self._recompute_issues(project)
-        project.updated_at = now
-
-        with self._lock:
-            self.projects[project_id] = project
-            self._save()
-        return project
-
-    def _recompute_issues(self, project: ProjectRecord) -> List[PipelineIssue]:
-        issues: List[PipelineIssue] = []
-        for stage in project.pipeline:
-            if stage.status == "failed":
-                issues.append(
-                    PipelineIssue(
-                        stage=stage.name,
-                        title=f"Stage '{stage.name}' failed",
-                        severity="high",
-                        description=stage.details or f"The '{stage.name}' stage did not complete successfully.",
-                        remediation=_remediation_for(stage.name),
-                    )
-                )
-        return issues

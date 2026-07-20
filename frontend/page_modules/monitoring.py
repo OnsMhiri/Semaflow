@@ -20,26 +20,23 @@ def _status_banner(comp):
             "<div style='background:#E7F9F0;border:1px solid #12B76A;border-radius:10px;"
             "padding:12px;margin-bottom:1rem;'>"
             f"<b style='color:#0D9456;'>Monitoring stack is deployed</b>"
-            f"<span style='color:#0D9456;font-size:0.82rem;margin-left:12px;'>last job: {job_id}</span>"
             "</div>", unsafe_allow_html=True)
     elif status == "running":
         st.markdown(
             "<div style='background:#EFF6FF;border:1px solid #3B82F6;border-radius:10px;"
             "padding:12px;margin-bottom:1rem;'>"
             f"<b style='color:#1D4ED8;'>Deployment in progress…</b>"
-            f"<span style='color:#1D4ED8;font-size:0.82rem;margin-left:12px;'>job: {job_id}</span>"
             "</div>", unsafe_allow_html=True)
     elif status == "failed":
         st.markdown(
             "<div style='background:#FEF2F2;border:1px solid #EF4444;border-radius:10px;"
             "padding:12px;margin-bottom:1rem;'>"
             f"<b style='color:#DC2626;'>Last deployment failed</b>"
-            f"<span style='color:#DC2626;font-size:0.82rem;margin-left:12px;'>job: {job_id}</span>"
             "</div>", unsafe_allow_html=True)
 
 
 def render_monitoring():
-    page_header("Monitoring", "Prometheus + Grafana observability stack", icon="📈")
+    page_header("Monitoring", "Deploy Prometheus and Grafana to observe your cluster health", icon="📈")
 
     try:
         comp = get_component("monitoring")
@@ -67,13 +64,7 @@ def render_monitoring():
         small_spacer()
 
     # ── action bar ─────────────────────────────────────────────────────────────
-    _, c2, c3, c4 = st.columns([2, 1, 1, 1])
-    with c2:
-        if status == "deployed" and st.button("Grafana", use_container_width=True):
-            st.info("Access Grafana via your ingress or port-forward on port 3000.")
-    with c3:
-        if status == "deployed" and st.button("Prometheus", use_container_width=True):
-            st.info("Access Prometheus via your ingress or port-forward on port 9090.")
+    _, c4 = st.columns([4, 1])
     with c4:
         if status not in ("deployed", "running"):
             if st.button("Deploy Stack", type="primary", use_container_width=True, disabled=not is_unlocked):
@@ -121,32 +112,26 @@ def render_monitoring():
             st.session_state.monitoring_target_node = selected_node
         small_spacer()
 
-    # ── component info ─────────────────────────────────────────────────────────
-    left, right = st.columns(2)
-    with left:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Component</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Name:</b> {comp['name']}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Folder:</b> <code>{comp['folder']}</code></div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Status:</b> {status}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Description:</b> {comp['description']}</div>"
-            "</div>", unsafe_allow_html=True)
-    with right:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Access</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;'>"
-            "<b>Grafana:</b> port-forward <code>svc/grafana 3000:80</code></div>"
-            "<div style='font-size:0.85rem;color:#5A5278;margin-top:4px;'>"
-            "<b>Prometheus:</b> port-forward <code>svc/prometheus-server 9090:80</code></div>"
-            "<div style='font-size:0.85rem;color:#5A5278;margin-top:6px;'>"
-            "Default Grafana login: <b>admin / admin</b></div>"
-            "</div>", unsafe_allow_html=True)
-
-    large_spacer()
+    # ── component access (if deployed) ────────────────────────────────────────
+    if status == "deployed":
+        st.markdown("### Access Monitoring")
+        
+        c1, c2 = st.columns(2)
+        with c1:
+            st.markdown(
+                "<div style='background:#F8F9FA;padding:1rem;border-radius:8px;border:1px solid #E9ECEF;text-align:center;margin-bottom:2rem;'>"
+                "<b>📈 Grafana</b><br>"
+                "<code>kubectl port-forward svc/grafana 3000:80</code><br><br>"
+                "Default login: <b>admin</b> / <b>admin</b>"
+                "</div>", unsafe_allow_html=True
+            )
+        with c2:
+            st.markdown(
+                "<div style='background:#F8F9FA;padding:1rem;border-radius:8px;border:1px solid #E9ECEF;text-align:center;margin-bottom:2rem;'>"
+                "<b>🔥 Prometheus</b><br>"
+                "<code>kubectl port-forward svc/prometheus-server 9090:80</code>"
+                "</div>", unsafe_allow_html=True
+            )
 
     # ── live logs ──────────────────────────────────────────────────────────────
     active_job = st.session_state.get("monitoring_job_id") or job_id

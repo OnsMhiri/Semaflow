@@ -9,7 +9,7 @@ import requests as _requests
 import streamlit as st
 
 from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card
-from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health
+from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health, get_component_ip
 
 
 def _status_banner(comp):
@@ -20,26 +20,23 @@ def _status_banner(comp):
             "<div style='background:#E7F9F0;border:1px solid #12B76A;border-radius:10px;"
             "padding:12px;margin-bottom:1rem;'>"
             f"<b style='color:#0D9456;'>SonarQube is deployed</b>"
-            f"<span style='color:#0D9456;font-size:0.82rem;margin-left:12px;'>last job: {job_id}</span>"
             "</div>", unsafe_allow_html=True)
     elif status == "running":
         st.markdown(
             "<div style='background:#EFF6FF;border:1px solid #3B82F6;border-radius:10px;"
             "padding:12px;margin-bottom:1rem;'>"
             f"<b style='color:#1D4ED8;'>Deployment in progress…</b>"
-            f"<span style='color:#1D4ED8;font-size:0.82rem;margin-left:12px;'>job: {job_id}</span>"
             "</div>", unsafe_allow_html=True)
     elif status == "failed":
         st.markdown(
             "<div style='background:#FEF2F2;border:1px solid #EF4444;border-radius:10px;"
             "padding:12px;margin-bottom:1rem;'>"
             f"<b style='color:#DC2626;'>Last deployment failed</b>"
-            f"<span style='color:#DC2626;font-size:0.82rem;margin-left:12px;'>job: {job_id}</span>"
             "</div>", unsafe_allow_html=True)
 
 
 def render_sonarqube():
-    page_header("SonarQube", "Code quality and security analysis", icon="🧪")
+    page_header("SonarQube", "Deploy and access your code quality and security scanner", icon="🧪")
 
     try:
         comp = get_component("sonarqube")
@@ -66,10 +63,7 @@ def render_sonarqube():
                 st.rerun()
         small_spacer()
 
-    _, c2, c3 = st.columns([3, 1, 1])
-    with c2:
-        if status == "deployed" and st.button("Open Web UI", use_container_width=True):
-            st.info("Access SonarQube via http://<sonarqube-worker-ip>:9000")
+    _, c3 = st.columns([3, 1])
     with c3:
         if status not in ("deployed", "running"):
             if st.button("Deploy SonarQube", type="primary", use_container_width=True, disabled=not is_unlocked):
@@ -117,29 +111,31 @@ def render_sonarqube():
             st.session_state.sonarqube_target_node = selected_node
         small_spacer()
 
-    left, right = st.columns(2)
-    with left:
+    # ── component access (if deployed) ────────────────────────────────────────
+    if status == "deployed":
+        st.markdown("### Access SonarQube")
+        ip = get_component_ip("sonarqube")
+        st.link_button("🚀 Open SonarQube UI", f"http://{ip}:9000", type="primary", use_container_width=True)
+        
         st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Component</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Name:</b> {comp['name']}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Folder:</b> <code>{comp['folder']}</code></div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Status:</b> {status}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Description:</b> {comp['description']}</div>"
-            "</div>", unsafe_allow_html=True)
-    with right:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Access</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;'>"
-            "<b>URL:</b> http://&lt;sonarqube-worker-ip&gt;:9000</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;margin-top:6px;'>"
-            "Default login: <b>admin / admin</b> (change on first login)</div>"
-            "</div>", unsafe_allow_html=True)
-
-    large_spacer()
+            f"""
+            <div style='background:#F8F9FA;padding:1.5rem;border-radius:12px;
+                        border:1px solid #E9ECEF;margin-top:1rem;margin-bottom:2rem;
+                        box-shadow: 0 4px 12px rgba(0,0,0,0.03);'>
+                <div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;'>
+                    <span style='color:#495057; font-size:0.95rem; font-weight:600;'>Username</span>
+                    <code style='font-size:1.1rem; padding:4px 8px; background:#fff; border:1px solid #dee2e6; border-radius:6px; color:#212529;'>admin</code>
+                </div>
+                <div style='display:flex; justify-content:space-between; align-items:center;'>
+                    <span style='color:#495057; font-size:0.95rem; font-weight:600;'>Initial Password</span>
+                    <code style='font-size:1.1rem; padding:4px 8px; background:#fff; border:1px solid #dee2e6; border-radius:6px; color:#E02424;'>admin</code>
+                </div>
+                <div style='margin-top:12px; font-size:0.85em; color:#6C757D; text-align:center;'>
+                    <i>You will be required to change this password on your first login.</i>
+                </div>
+            </div>
+            """, unsafe_allow_html=True
+        )
 
     active_job = st.session_state.get("sonarqube_job_id") or job_id
     if active_job:

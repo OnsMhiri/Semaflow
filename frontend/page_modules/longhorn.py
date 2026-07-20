@@ -20,26 +20,23 @@ def _status_banner(comp):
             "<div style='background:#E7F9F0;border:1px solid #12B76A;border-radius:10px;"
             "padding:12px;margin-bottom:1rem;'>"
             f"<b style='color:#0D9456;'>Longhorn is deployed</b>"
-            f"<span style='color:#0D9456;font-size:0.82rem;margin-left:12px;'>last job: {job_id}</span>"
             "</div>", unsafe_allow_html=True)
     elif status == "running":
         st.markdown(
             "<div style='background:#EFF6FF;border:1px solid #3B82F6;border-radius:10px;"
             "padding:12px;margin-bottom:1rem;'>"
             f"<b style='color:#1D4ED8;'>Deployment in progress…</b>"
-            f"<span style='color:#1D4ED8;font-size:0.82rem;margin-left:12px;'>job: {job_id}</span>"
             "</div>", unsafe_allow_html=True)
     elif status == "failed":
         st.markdown(
             "<div style='background:#FEF2F2;border:1px solid #EF4444;border-radius:10px;"
             "padding:12px;margin-bottom:1rem;'>"
             f"<b style='color:#DC2626;'>Last deployment failed</b>"
-            f"<span style='color:#DC2626;font-size:0.82rem;margin-left:12px;'>job: {job_id}</span>"
             "</div>", unsafe_allow_html=True)
 
 
 def render_longhorn():
-    page_header("Longhorn", "Distributed block storage", icon="💾")
+    page_header("Longhorn", "Deploy distributed block storage for persistent volumes", icon="💾")
 
     try:
         comp = get_component("longhorn")
@@ -67,10 +64,7 @@ def render_longhorn():
         small_spacer()
 
     # ── action bar ─────────────────────────────────────────────────────────────
-    _, c2, c3 = st.columns([3, 1, 1])
-    with c2:
-        if status == "deployed" and st.button("Open Web UI", use_container_width=True):
-            st.info("Access Longhorn UI via kubectl port-forward or your ingress URL.")
+    _, c3 = st.columns([3, 1])
     with c3:
         if status not in ("deployed", "running"):
             if st.button("Deploy Longhorn", type="primary", use_container_width=True, disabled=not is_unlocked):
@@ -109,31 +103,16 @@ def render_longhorn():
             else:
                 st.error(f"❌ Health check failed: {verify_res.get('error', 'Unknown error')}")
 
-    # ── component info ─────────────────────────────────────────────────────────
-    left, right = st.columns(2)
-    with left:
+    # ── component access (if deployed) ────────────────────────────────────────
+    if status == "deployed":
+        st.markdown("### Access Longhorn")
         st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Component</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Name:</b> {comp['name']}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Folder:</b> <code>{comp['folder']}</code></div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Status:</b> {status}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Description:</b> {comp['description']}</div>"
-            "</div>", unsafe_allow_html=True)
-    with right:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Access</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;'>"
-            "<b>UI:</b> <code>kubectl port-forward -n longhorn-system svc/longhorn-frontend 8080:80</code>"
-            "</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;margin-top:6px;'>"
-            "Then open <code>http://localhost:8080</code></div>"
-            "</div>", unsafe_allow_html=True)
-
-    large_spacer()
+            "<div style='background:#F8F9FA;padding:1rem;border-radius:8px;border:1px solid #E9ECEF;text-align:center;margin-bottom:2rem;'>"
+            "<b>💾 Longhorn UI</b><br>"
+            "<code>kubectl port-forward -n longhorn-system svc/longhorn-frontend 8080:80</code><br><br>"
+            "Then open <code>http://localhost:8080</code>"
+            "</div>", unsafe_allow_html=True
+        )
 
     # ── live logs ──────────────────────────────────────────────────────────────
     active_job = st.session_state.get("longhorn_job_id") or job_id

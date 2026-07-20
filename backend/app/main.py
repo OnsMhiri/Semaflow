@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 from typing import List, Optional
 
@@ -18,12 +19,17 @@ from .models import (
     ProjectCreateRequest,
     ProjectRecord,
     SignupRequest,
-    StageUpdateRequest,
     WorkflowRecord,
 )
 from .services.ansible_service import AnsibleService
 from .services.auth_service import authenticate, create_user
-from .services.gitlab_service import provision_gitlab_users
+from .services.gitlab_service import (
+    provision_gitlab_users,
+    list_user_gitlab_projects,
+    get_gitlab_pipelines,
+    get_gitlab_pipeline_jobs,
+    get_gitlab_project_branches,
+)
 from .services.inventory_service import InventoryService
 from .services.job_manager import JobManager
 from .services.state_service import StateService
@@ -32,6 +38,7 @@ from .services.health_service import HealthService
 APP_ROOT = Path(__file__).resolve().parents[2]
 
 app = FastAPI(title="SemaFlow", version="0.2.0")
+logger = logging.getLogger(__name__)
 
 # Streamlit typically runs on a different port/origin during local dev.
 app.add_middleware(
@@ -229,6 +236,62 @@ def get_workflow(workflow_id: str, owner: str = Query(default="")) -> WorkflowRe
 
 
 # ---------------------------------------------------------------------------
+# Cluster configuration form (versions, CIDRs)
+# ---------------------------------------------------------------------------
+from .models import K8sConfigRequest, K8sConfigResponse
+import ipaddress
+import re
+
+@app.get("/cluster/config", response_model=K8sConfigResponse)
+def get_cluster_config() -> K8sConfigResponse:
+    config = inventory_service.read_k8s_group_vars()
+    return K8sConfigResponse(**config)
+
+
+@app.post("/cluster/config", response_model=K8sConfigResponse)
+def update_cluster_config(request: K8sConfigRequest) -> K8sConfigResponse:
+    try:
+        # Validate CIDRs
+        pod_net = ipaddress.IPv4Network(request.pod_cidr)
+        svc_net = ipaddress.IPv4Network(request.service_cidr)
+        if pod_net.overlaps(svc_net):
+            raise ValueError("Pod CIDR and Service CIDR cannot overlap")
+
+        # Validate against inventory IPs
+        inv = inventory_service.read_inventory()
+        try:
+            k8s = inv["all"]["children"]["k8s_cluster"]["children"]
+            cp_hosts = k8s["control_plane"]["hosts"]
+            worker_hosts = k8s["workers"]["hosts"]
+            all_ips = []
+            for d in cp_hosts.values():
+                all_ips.append(ipaddress.IPv4Address(d["ansible_host"]))
+            for d in worker_hosts.values():
+                if "ansible_host" in d:
+                    all_ips.append(ipaddress.IPv4Address(d["ansible_host"]))
+                    
+            for ip in all_ips:
+                if ip in pod_net or ip in svc_net:
+                    raise ValueError(f"Node IP {ip} overlaps with cluster CIDRs")
+        except (KeyError, ValueError) as e:
+            if isinstance(e, ValueError) and "overlaps" in str(e):
+                raise
+            pass # Ignore if inventory is incomplete
+            
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    updated = inventory_service.update_k8s_group_vars(
+        kubernetes_version=request.kubernetes_version,
+        containerd_version=request.containerd_version,
+        calico_version=request.calico_version,
+        pod_cidr=request.pod_cidr,
+        service_cidr=request.service_cidr,
+    )
+    return K8sConfigResponse(**updated)
+
+
+# ---------------------------------------------------------------------------
 # Per-tool deployment (GitLab / SonarQube / ArgoCD / Longhorn / Monitoring)
 # ---------------------------------------------------------------------------
 
@@ -333,7 +396,7 @@ def create_project(request: ProjectCreateRequest) -> ProjectRecord:
         name=request.name,
         repo_url=request.repo_url,
         branch=request.branch,
-        stages=request.stages,
+        gitlab_project_id=request.gitlab_project_id,
         protect_branch=request.protect_branch,
         owner=request.owner.strip(),
     )
@@ -495,7 +558,8 @@ def cluster_nodes() -> dict:
     # 1. get nodes JSON
     rc, out = _ssh("KUBECONFIG=/root/.kube/config kubectl get nodes -o json 2>&1")
     if rc != 0:
-        return {"nodes": [], "error": out}
+        logger.warning("cluster/nodes: SSH command failed (rc=%d): %s", rc, out)
+        return {"nodes": [], "error": "Cluster not reachable"}
 
     try:
         nodes_json = _json.loads(out)
@@ -590,14 +654,58 @@ def verify_health(component: str, owner: str) -> dict:
 # Projects & pipeline — stage updates + branch protection
 # ---------------------------------------------------------------------------
 
-@app.patch("/projects/{project_id}/stages/{stage_name}", response_model=ProjectRecord)
-def update_stage(project_id: str, stage_name: str, request: StageUpdateRequest) -> ProjectRecord:
+# ---------------------------------------------------------------------------
+# GitLab project / pipeline proxy
+# ---------------------------------------------------------------------------
+
+@app.get("/gitlab/projects")
+def gitlab_list_projects(username: str = Query(default="")) -> list:
+    """List all GitLab projects owned by a platform user."""
+    if not username:
+        raise HTTPException(status_code=400, detail="username query param required")
     try:
-        return state_service.update_stage(
-            project_id, stage_name, status=request.status, details=request.details
-        )
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return list_user_gitlab_projects(APP_ROOT, username)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/gitlab/projects/{gl_project_id}/pipelines")
+def gitlab_pipelines(gl_project_id: int, per_page: int = Query(default=10)) -> list:
+    """Fetch recent CI/CD pipelines for a GitLab project."""
+    try:
+        return get_gitlab_pipelines(APP_ROOT, gl_project_id, per_page=per_page)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/gitlab/projects/{gl_project_id}/pipelines/{pipeline_id}/jobs")
+def gitlab_pipeline_jobs(gl_project_id: int, pipeline_id: int) -> list:
+    """Fetch jobs (stages) for a specific pipeline run."""
+    try:
+        return get_gitlab_pipeline_jobs(APP_ROOT, gl_project_id, pipeline_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/gitlab/projects/{gl_project_id}/branches")
+def gitlab_project_branches(gl_project_id: int) -> list:
+    """Fetch all branches for a GitLab project."""
+    try:
+        return get_gitlab_project_branches(APP_ROOT, gl_project_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.put("/projects/{project_id}/branch")
+def update_project_branch(project_id: str, branch: str = Query(...)) -> ProjectRecord:
+    """
+    Update the tracked branch for a project.
+    This does NOT change the GitLab branch protection — only updates the local record.
+    """
+    try:
+        return state_service.update_project_branch(project_id, branch)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Project not found")
 
 
 @app.post("/projects/{project_id}/protect-branch")
@@ -705,3 +813,91 @@ def signup(request: SignupRequest) -> dict:
             raise HTTPException(status_code=409, detail="Email already registered.")
         raise HTTPException(status_code=409, detail="Account already exists.") from exc
     return {"message": "Account created", "username": user["username"]}
+
+
+@app.get("/auth/gitlab-credentials")
+def get_gitlab_credentials(username: str = "") -> dict:
+    """
+    Return the GitLab temp password for a platform user.
+    This password was auto-generated when GitLab was deployed.
+    """
+    if not username:
+        raise HTTPException(status_code=400, detail="username query param required")
+    try:
+        from .services.auth_service import _conn
+        import psycopg2.extras
+        with _conn() as conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as cur:
+                cur.execute(
+                    "SELECT username, email, gitlab_temp_password "
+                    "FROM users WHERE username = %s",
+                    (username,),
+                )
+                row = cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="User not found")
+        user = dict(row)
+        return {
+            "username": user["username"],
+            "email": user["email"],
+            "gitlab_password": user.get("gitlab_temp_password") or None,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        # Column may not exist yet if GitLab hasn't been deployed
+        return {
+            "username": username,
+            "email": "",
+            "gitlab_password": None,
+        }
+
+
+@app.get("/auth/argocd-credentials")
+def get_argocd_credentials() -> dict:
+    """
+    Fetch the initial ArgoCD admin password from the Kubernetes control plane.
+    """
+    import subprocess
+    from pathlib import Path
+
+    inv = inventory_service.read_inventory()
+    try:
+        k8s      = inv["all"]["children"]["k8s_cluster"]["children"]
+        cp_hosts = k8s["control_plane"]["hosts"]
+        cp_name  = next(iter(cp_hosts))
+        cp_ip    = cp_hosts[cp_name]["ansible_host"]
+        vars_    = inv["all"].get("vars", {})
+        ssh_user = vars_.get("ansible_user", "root")
+        ssh_key  = vars_.get("ansible_ssh_private_key_file", "~/.ssh/id_rsa")
+    except (KeyError, StopIteration):
+        raise HTTPException(status_code=500, detail="Inventory not configured")
+
+    key_path = str(ssh_key).replace("~", str(Path.home()))
+    
+    # Needs sudo or root to run kubectl if the ssh user isn't root
+    kubectl_prefix = "kubectl" if ssh_user == "root" else "sudo kubectl"
+    
+    cmd = f"{kubectl_prefix} -n argocd get secret argocd-initial-admin-secret -o jsonpath='{{.data.password}}' | base64 -d"
+    
+    try:
+        r = subprocess.run(
+            ["ssh", "-i", key_path,
+             "-o", "StrictHostKeyChecking=no",
+             "-o", "ConnectTimeout=8",
+             f"{ssh_user}@{cp_ip}", cmd],
+            capture_output=True, text=True, timeout=20,
+        )
+        if r.returncode != 0:
+            raise RuntimeError(f"Failed to fetch secret: {r.stderr}")
+            
+        password = r.stdout.strip()
+        if not password:
+            raise RuntimeError("Password was empty or secret not found.")
+            
+        return {
+            "username": "admin",
+            "password": password
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

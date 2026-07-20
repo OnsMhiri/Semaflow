@@ -7,7 +7,7 @@
       "status": "remaining",
       "description": "Connectivity & system requirements check",
       "last_job_id": "a881346f",
-      "last_updated": "2026-07-17T10:49:13.439740+00:00",
+      "last_updated": "2026-07-18T20:43:06.001992+00:00",
       "owner": "admin"
     },
     {
@@ -17,7 +17,7 @@
       "status": "remaining",
       "description": "Kubernetes control plane + workers (includes OS prep)",
       "last_job_id": "7d2ce8c2",
-      "last_updated": "2026-07-17T10:52:28.398089+00:00",
+      "last_updated": "2026-07-18T20:43:06.002003+00:00",
       "owner": "admin"
     },
     {
@@ -27,7 +27,7 @@
       "status": "remaining",
       "description": "Distributed storage",
       "owner": "admin",
-      "last_updated": "2026-07-17T10:49:13.439759+00:00"
+      "last_updated": "2026-07-18T20:43:06.002006+00:00"
     },
     {
       "name": "gitlab",
@@ -36,7 +36,7 @@
       "status": "remaining",
       "description": "GitLab CE + GitLab Runner",
       "owner": "admin",
-      "last_updated": "2026-07-17T10:49:13.439763+00:00"
+      "last_updated": "2026-07-18T20:43:06.002007+00:00"
     },
     {
       "name": "argocd",
@@ -45,7 +45,7 @@
       "status": "remaining",
       "description": "Argo CD GitOps controller",
       "owner": "admin",
-      "last_updated": "2026-07-17T10:49:13.439766+00:00"
+      "last_updated": "2026-07-18T20:43:06.002009+00:00"
     },
     {
       "name": "monitoring",
@@ -54,7 +54,7 @@
       "status": "remaining",
       "description": "Grafana + Prometheus",
       "owner": "admin",
-      "last_updated": "2026-07-17T10:49:13.439769+00:00"
+      "last_updated": "2026-07-18T20:43:06.002010+00:00"
     },
     {
       "name": "sonarqube",
@@ -63,7 +63,7 @@
       "status": "remaining",
       "description": "SonarQube code quality stack",
       "owner": "admin",
-      "last_updated": "2026-07-17T10:49:13.439771+00:00"
+      "last_updated": "2026-07-18T20:43:06.002011+00:00"
     },
     {
       "name": "reset",
@@ -72,7 +72,7 @@
       "status": "remaining",
       "description": "Reset / cleanup of the entire platform",
       "owner": "admin",
-      "last_updated": "2026-07-17T10:49:13.439774+00:00",
+      "last_updated": "2026-07-18T20:43:06.002012+00:00",
       "last_job_id": "8b408a39"
     },
     {
@@ -82,7 +82,7 @@
       "status": "remaining",
       "description": "Connectivity & system requirements check",
       "owner": "ons17",
-      "last_updated": "2026-07-17T11:00:05.863869+00:00"
+      "last_updated": "2026-07-20T09:46:48.652180+00:00"
     },
     {
       "name": "kubernetes_cluster",
@@ -91,7 +91,7 @@
       "status": "remaining",
       "description": "Kubernetes control plane + workers (includes OS prep)",
       "owner": "ons17",
-      "last_updated": "2026-07-17T11:00:05.863885+00:00"
+      "last_updated": "2026-07-20T09:46:48.652194+00:00"
     },
     {
       "name": "longhorn",
@@ -100,7 +100,7 @@
       "status": "remaining",
       "description": "Distributed storage",
       "owner": "ons17",
-      "last_updated": "2026-07-17T11:00:05.863887+00:00"
+      "last_updated": "2026-07-20T09:46:48.652196+00:00"
     },
     {
       "name": "gitlab",
@@ -109,7 +109,7 @@
       "status": "remaining",
       "description": "GitLab CE + GitLab Runner",
       "owner": "ons17",
-      "last_updated": "2026-07-17T11:00:05.863889+00:00"
+      "last_updated": "2026-07-20T09:46:48.652198+00:00"
     },
     {
       "name": "argocd",
@@ -118,7 +118,7 @@
       "status": "remaining",
       "description": "Argo CD GitOps controller",
       "owner": "ons17",
-      "last_updated": "2026-07-17T11:00:05.863890+00:00"
+      "last_updated": "2026-07-20T09:46:48.652200+00:00"
     },
     {
       "name": "monitoring",
@@ -127,7 +127,7 @@
       "status": "remaining",
       "description": "Grafana + Prometheus",
       "owner": "ons17",
-      "last_updated": "2026-07-17T11:00:05.863892+00:00"
+      "last_updated": "2026-07-20T09:46:48.652201+00:00"
     },
     {
       "name": "sonarqube",
@@ -136,7 +136,7 @@
       "status": "remaining",
       "description": "SonarQube code quality stack",
       "owner": "ons17",
-      "last_updated": "2026-07-17T11:00:05.863893+00:00"
+      "last_updated": "2026-07-20T09:46:48.652203+00:00"
     },
     {
       "name": "reset",
@@ -145,7 +145,7 @@
       "status": "remaining",
       "description": "Reset / cleanup of the entire platform",
       "owner": "ons17",
-      "last_updated": "2026-07-17T11:00:05.863894+00:00"
+      "last_updated": "2026-07-20T09:46:48.652204+00:00"
     }
   ],
   "projects": {}

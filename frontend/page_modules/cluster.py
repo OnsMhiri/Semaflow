@@ -26,6 +26,8 @@ from utils.api_client import (
     get_workflow,
     list_workflows,
     verify_health,
+    get_cluster_config,
+    save_cluster_config,
 )
 
 # ── constants ─────────────────────────────────────────────────────────────────
@@ -179,7 +181,7 @@ def _render_nodes():
         return
 
     if data.get("error"):
-        st.error(f"kubectl error: {data['error']}")
+        st.warning("Cluster nodes are not reachable. Ensure the VMs are running and SSH is accessible.")
 
     nodes = data.get("nodes", [])
     if not nodes:
@@ -248,7 +250,7 @@ def _render_nodes():
 def render_cluster():
     page_header(
         "Kubernetes Cluster",
-        "Provision — bootstrap → kubernetes",
+        "Deploy and manage your Kubernetes control plane and worker nodes",
         icon="☸️",
     )
 
@@ -311,67 +313,93 @@ def render_cluster():
     # ── LEFT ──────────────────────────────────────────────────────────────────
     with col_left:
 
-        # node inventory card (dynamic from bootstrap)
+        # LOAD CONFIG
+        if "k8s_config" not in st.session_state:
+            try:
+                st.session_state.k8s_config = get_cluster_config()
+            except Exception as e:
+                st.error(f"Failed to load cluster configuration from backend: {e}")
+                st.stop()
+        
+        cfg = st.session_state.k8s_config
+
+        # ── Versions Form ─────────────────────────────────────────────────────────
         st.markdown(
-            "<div style='background:#FFF;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem 1rem;margin-bottom:1rem;'>"
-            "<div style='font-weight:700;font-size:0.95rem;color:#221C33;"
-            "margin-bottom:0.8rem;'>Node Inventory</div>",
-            unsafe_allow_html=True,
-        )
-        
-        cp_ip   = st.session_state.get("cluster_cp_ip", "—")
-        workers = st.session_state.get("cluster_workers", [])
-        
-        if cp_ip == "—" or not workers:
-            st.markdown(
-                "<div style='font-size:0.83rem;color:#B54708;padding:10px;background:#FEF3E4;"
-                "border:1px solid #F79009;border-radius:8px;margin-bottom:8px;'>"
-                "No inventory loaded. Configure nodes in the <b>Bootstrap</b> page first."
-                "</div>",
-                unsafe_allow_html=True,
-            )
-        else:
-            # Control plane
-            st.markdown(
-                f"<div style='background:#F0EBFF;border:1px solid #D4C5F5;border-radius:8px;"
-                f"padding:8px 12px;margin-bottom:8px;'>"
-                f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
-                f"<span style='font-weight:700;font-size:0.85rem;color:#5B21B6;'>Control Plane</span>"
-                f"<span style='font-size:0.72rem;background:#7C3AED;color:white;"
-                f"padding:2px 8px;border-radius:10px;font-weight:600;'>MASTER</span>"
-                f"</div>"
-                f"<div style='font-size:0.78rem;color:#5A5278;margin-top:4px;'>"
-                f"<code style='background:rgba(124,58,237,0.1);padding:2px 6px;border-radius:4px;'>{cp_ip}</code>"
-                f"</div></div>",
-                unsafe_allow_html=True,
-            )
-            
-            # Workers
-            for w in workers:
-                st.markdown(
-                    f"<div style='background:#FAFAFF;border:1px solid #E0D8F5;border-radius:8px;"
-                    f"padding:8px 12px;margin-bottom:6px;'>"
-                    f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
-                    f"<span style='font-weight:600;font-size:0.85rem;color:#221C33;'>{w['name']}</span>"
-                    f"<span style='font-size:0.72rem;background:#E0D8F5;color:#5A5278;"
-                    f"padding:2px 8px;border-radius:10px;font-weight:600;'>WORKER</span>"
-                    f"</div>"
-                    f"<div style='font-size:0.78rem;color:#5A5278;margin-top:4px;'>"
-                    f"<code style='background:#F8F5FF;padding:2px 6px;border-radius:4px;'>{w['ip']}</code>"
-                    f"</div></div>",
-                    unsafe_allow_html=True,
-                )
-        
-        st.markdown(
-            f"<div style='font-size:0.78rem;color:#B8B2CE;margin-top:8px;padding-top:8px;"
-            f"border-top:1px solid #F0EBFF;'>"
-            f"SSH: <b>{st.session_state.get('cluster_ssh_user','root')}</b> &nbsp;·&nbsp; "
-            f"Key: <code style='font-size:0.72rem;'>{st.session_state.get('cluster_ssh_key','~/.ssh/id_rsa')}</code>"
-            f"</div>"
+            "<div style='background:#E7F9F0;border:1px solid #12B76A;border-left:4px solid #12B76A;border-radius:8px;"
+            "padding:1rem 1.4rem;margin-bottom:1.2rem;'>"
+            "<div style='font-size:0.95rem;font-weight:700;color:#0D9456;margin-bottom:0.4rem;'>"
+            "ℹ️ Versions</div>"
+            "<div style='font-size:0.85rem;color:#0D9456;line-height:1.4;'>"
+            "Validated defaults are pre-filled. If you change versions manually, make sure Kubernetes, "
+            "containerd, and Calico remain compatible with each other before proceeding.</div>"
             "</div>",
             unsafe_allow_html=True,
         )
+
+        st.markdown(
+            "<div style='background:#FFFFFF;border:1px solid #E0D8F5;border-radius:14px;"
+            "padding:1.2rem 1.4rem 0.8rem;margin-bottom:0.8rem;'>"
+            "<div style='font-size:0.95rem;font-weight:700;color:#221C33;margin-bottom:0.8rem;'>"
+            "Component Versions</div>",
+            unsafe_allow_html=True,
+        )
+        
+        vc1, vc2 = st.columns(2)
+        with vc1:
+            k8s_v = st.text_input("Kubernetes", value=cfg.get("kubernetes_version"), key="k8s_v")
+            calico_v = st.text_input("Calico", value=cfg.get("calico_version"), key="calico_v")
+        with vc2:
+            containerd_v = st.text_input("containerd", value=cfg.get("containerd_version"), key="containerd_v")
+            
+        if k8s_v != "v1.32" or containerd_v != "2.0.4" or calico_v != "v3.27.3":
+            st.warning("⚠️ You are using non-default versions. Ensure compatibility before deploying.")
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        # ── Network Form ─────────────────────────────────────────────────────────
+        st.markdown(
+            "<div style='background:#FFF4ED;border:1px solid #F79009;border-left:4px solid #F79009;border-radius:8px;"
+            "padding:1rem 1.4rem;margin-bottom:1.2rem;'>"
+            "<div style='font-size:0.95rem;font-weight:700;color:#DC6803;margin-bottom:0.4rem;'>"
+            "ℹ️ Network</div>"
+            "<div style='font-size:0.85rem;color:#DC6803;line-height:1.4;'>"
+            "Network ranges must not overlap your lab/physical network or each other.</div>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
+        st.markdown(
+            "<div style='background:#FFFFFF;border:1px solid #E0D8F5;border-radius:14px;"
+            "padding:1.2rem 1.4rem 0.8rem;margin-bottom:1rem;'>"
+            "<div style='font-size:0.95rem;font-weight:700;color:#221C33;margin-bottom:0.8rem;'>"
+            "Cluster Network Configuration</div>",
+            unsafe_allow_html=True,
+        )
+        
+        pod_cidr = st.text_input("Pod CIDR", value=cfg.get("pod_cidr"), key="pod_cidr")
+        svc_cidr = st.text_input("Service CIDR", value=cfg.get("service_cidr"), key="svc_cidr")
+        
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        # ── Save Config ──────────────────────────────────────────────────────────
+        if st.button("Save Configuration", type="secondary", use_container_width=True):
+            payload = {
+                "kubernetes_version": k8s_v,
+                "containerd_version": containerd_v,
+                "calico_version": calico_v,
+                "pod_cidr": pod_cidr,
+                "service_cidr": svc_cidr,
+            }
+            try:
+                updated = save_cluster_config(payload)
+                st.session_state.k8s_config = updated
+                st.success("Configuration saved.")
+            except Exception as e:
+                import requests
+                if isinstance(e, requests.HTTPError):
+                    st.error(f"Save failed: {e.response.json().get('detail', str(e))}")
+                else:
+                    st.error(f"Save failed: {e}")
 
         # workflow steps card
         if workflow_id:

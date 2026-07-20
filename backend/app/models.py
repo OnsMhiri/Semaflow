@@ -49,6 +49,28 @@ class InventoryResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Kubernetes cluster configuration (versions + networking)
+# ---------------------------------------------------------------------------
+
+class K8sConfigRequest(BaseModel):
+    """Submitted from the Kubernetes Cluster Configuration page (Page 2)."""
+    kubernetes_version: str = "v1.32"
+    containerd_version: str = "2.0.4"
+    calico_version: str = "v3.27.3"
+    pod_cidr: str = "192.168.0.0/16"
+    service_cidr: str = "10.96.0.0/12"
+
+
+class K8sConfigResponse(BaseModel):
+    """Returned by GET /cluster/config — current values from group_vars."""
+    kubernetes_version: str
+    containerd_version: str
+    calico_version: str
+    pod_cidr: str
+    service_cidr: str
+
+
+# ---------------------------------------------------------------------------
 # Jobs / Workflows (Ansible executions)
 # ---------------------------------------------------------------------------
 
@@ -119,33 +141,15 @@ class GateStatus(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Projects / pipeline
+# Projects — linked to real GitLab projects
 # ---------------------------------------------------------------------------
-
-StageStatus = Literal["pending", "running", "success", "failed"]
-
-
-class PipelineStage(BaseModel):
-    name: str
-    status: StageStatus = "pending"
-    updated_at: Optional[str] = None
-    details: Optional[str] = None
-
-
-class PipelineIssue(BaseModel):
-    stage: str
-    title: str
-    severity: Literal["low", "medium", "high", "critical"]
-    description: str
-    remediation: str
-    detected_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
 class ProjectCreateRequest(BaseModel):
     name: str
     repo_url: str
     branch: str = "main"
-    stages: List[str] = Field(default_factory=lambda: ["build", "test", "deploy"])
+    gitlab_project_id: Optional[int] = None
     protect_branch: bool = False
     owner: str = ""
 
@@ -155,17 +159,11 @@ class ProjectRecord(BaseModel):
     name: str
     repo_url: str
     branch: str
+    gitlab_project_id: Optional[int] = None
     branch_protected: bool = False
     owner: str = ""
-    pipeline: List[PipelineStage]
-    issues: List[PipelineIssue]
     created_at: str
     updated_at: str
-
-
-class StageUpdateRequest(BaseModel):
-    status: StageStatus
-    details: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------

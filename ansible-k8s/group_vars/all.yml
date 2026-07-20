@@ -1,26 +1,17 @@
 ---
 # ============================================================
 # Global Variables for Kubernetes Cluster Deployment
+# Generated/updated by the SemaFlow Platform API.
 # ============================================================
 
-# ---- Component Versions ----
-containerd_version: "2.0.4"
-runc_version: "1.2.5"
-cni_plugins_version: "1.6.0"
-kubernetes_series: "v1.32"
-
-# ---- Cluster Networking ----
-pod_network_cidr: "192.168.0.0/16"
-
-# ---- CNI Plugin (Calico) ----
-calico_manifest_url: "https://raw.githubusercontent.com/projectcalico/calico/v3.27.3/manifests/calico.yaml"
-
-# ---- Join Command ----
-# Local path (on Ansible controller) to store the kubeadm join command
-join_command_local_path: "/tmp/kubeadm_join_command.sh"
-
-# ---- GitLab Container Registry (insecure HTTP) ----
-# This will be dynamically set based on the node where GitLab is deployed
-# The IP is fetched from the inventory at runtime
-gitlab_registry_host: "{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}"
+containerd_version: 2.0.4
+runc_version: 1.2.5
+cni_plugins_version: 1.6.0
+kubernetes_series: v1.32
+pod_network_cidr: 10.244.0.0/16
+calico_manifest_url: https://raw.githubusercontent.com/projectcalico/calico/v3.27.3/manifests/calico.yaml
+join_command_local_path: /tmp/kubeadm_join_command.sh
+gitlab_registry_host: '{{ hostvars[groups[''gitlab_node''][0]][''ansible_host''] }}'
 gitlab_registry_port: 5050
+service_cidr: 10.96.0.0/12
+cluster_name: test-cluster
