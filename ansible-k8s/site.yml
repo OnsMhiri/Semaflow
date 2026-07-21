@@ -22,3 +22,9 @@
   become: yes
   roles:
     - workers
+
+- name: Install Metrics Server
+  hosts: control_plane
+  become: yes
+  roles:
+    - metrics_server

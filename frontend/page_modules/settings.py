@@ -9,7 +9,7 @@ import streamlit as st
 import requests as _req
 
 from components import page_header, small_spacer, large_spacer
-from utils.api_client import BASE_URL
+from utils.api_client import BASE_URL, deploy_component, list_components
 
 
 def _fetch_backend_health() -> dict:
@@ -30,12 +30,12 @@ def _fetch_user_projects(username: str) -> list:
         return []
 
 
-def _fetch_component_summary() -> tuple[int, int]:
+def _fetch_component_summary(username: str) -> tuple[int, int]:
     """Returns (deployed_count, total_count)."""
+    if not username:
+        return 0, 0
     try:
-        r = _req.get(f"{BASE_URL}/components", timeout=6)
-        r.raise_for_status()
-        comps = r.json()
+        comps = list_components(owner=username)
         deployed = sum(1 for c in comps if c.get("status") == "deployed")
         return deployed, len(comps)
     except Exception:
@@ -73,8 +73,8 @@ def render_settings():
     )
 
     health          = _fetch_backend_health()
-    deployed, total = _fetch_component_summary()
-    user_projects   = _fetch_user_projects(username)
+    deployed, total = _fetch_component_summary(username)
+    user_projects = _fetch_user_projects(username) if username else []
 
     backend_ok = bool(health)
     b_color    = "#12B76A" if backend_ok else "#EF4444"
@@ -181,6 +181,10 @@ def render_settings():
         disabled=not confirm,
         key="profile_reset_btn",
     ):
+        if not username:
+            st.warning("Please sign in again before resetting deployments.")
+            st.stop()
+
         # Clear all session state keys related to deployments and jobs
         keys_to_clear = [
             "cluster_wf_status", "cluster_workflow_id", "cluster_log_lines",
@@ -190,15 +194,13 @@ def render_settings():
         ]
         for k in keys_to_clear:
             st.session_state.pop(k, None)
-        st.session_state.confirm_profile_reset = False
 
         # Reset all component states via backend by calling reset endpoint
         try:
-            _req.post(f"{BASE_URL}/deploy/reset", timeout=5)
+            deploy_component("reset", owner=username)
             st.success("● All deployment statuses reset to zero. Platform is ready for fresh deployment.")
         except Exception as e:
             st.warning(f"Session state cleared, but backend reset may have failed: {e}")
-        
         st.rerun()
 
 

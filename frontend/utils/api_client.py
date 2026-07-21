@@ -316,7 +316,7 @@ def verify_health(component: str, owner: str = "") -> dict:
     """
     owner = owner or _get_owner()
     params = {"owner": owner} if owner else {}
-    resp = requests.post(_url(f"/health/{component}/verify"), params=params, timeout=60)
+    resp = requests.post(_url(f"/health/{component}/verify"), params=params, timeout=20)
     resp.raise_for_status()
     return resp.json()
 

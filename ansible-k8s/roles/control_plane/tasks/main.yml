@@ -18,17 +18,26 @@
 
 - name: Create .kube directory
   file:
-    path: "{{ ansible_env.HOME }}/.kube"
+    path: "/home/{{ ansible_user | default('vagrant') }}/.kube"
     state: directory
+    owner: "{{ ansible_user | default('vagrant') }}"
+    group: "{{ ansible_user | default('vagrant') }}"
     mode: "0755"
 
 - name: Copy admin.conf to user kubeconfig
   copy:
     src: /etc/kubernetes/admin.conf
-    dest: "{{ ansible_env.HOME }}/.kube/config"
+    dest: "/home/{{ ansible_user | default('vagrant') }}/.kube/config"
     remote_src: yes
-    owner: "{{ ansible_env.USER | default('root') }}"
+    owner: "{{ ansible_user | default('vagrant') }}"
+    group: "{{ ansible_user | default('vagrant') }}"
     mode: "0600"
+
+- name: Fetch admin kubeconfig to the Ansible controller
+  fetch:
+    src: /etc/kubernetes/admin.conf
+    dest: "{{ kubeconfig_local_path }}"
+    flat: yes
 
 - name: Generate kubeadm join command
   command: kubeadm token create --print-join-command

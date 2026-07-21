@@ -10,7 +10,9 @@ cni_plugins_version: 1.6.0
 kubernetes_series: v1.32
 pod_network_cidr: 10.244.0.0/16
 calico_manifest_url: https://raw.githubusercontent.com/projectcalico/calico/v3.27.3/manifests/calico.yaml
+metrics_server_manifest_url: https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml
 join_command_local_path: /tmp/kubeadm_join_command.sh
+kubeconfig_local_path: /tmp/kubeconfig
 gitlab_registry_host: '{{ hostvars[groups[''gitlab_node''][0]][''ansible_host''] }}'
 gitlab_registry_port: 5050
 service_cidr: 10.96.0.0/12

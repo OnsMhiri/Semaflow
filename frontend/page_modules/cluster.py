@@ -108,10 +108,18 @@ def _render_verify():
     if result:
         err = result.get("error")
         if err:
-            st.error(f"Health check failed: {err}")
+            if result.get("expected_count", 0):
+                st.warning(f"Health check pending: {err}")
+            else:
+                st.error(f"Health check failed: {err}")
 
         # Nodes Ready check
         nodes_ready = result.get("all_ready", False)
+        ready_percent = result.get("ready_percent")
+        if ready_percent is None:
+            expected_count = result.get("expected_count", 0) or 0
+            ready_count = result.get("ready_count", 0) or 0
+            ready_percent = int(round((ready_count / expected_count) * 100)) if expected_count else 0
         nr_color = "#12B76A" if nodes_ready else "#EF4444"
         nr_icon = "✅" if nodes_ready else "❌"
         st.markdown(
@@ -119,7 +127,9 @@ def _render_verify():
             f"background:{nr_color}11;border:1px solid {nr_color}44;border-left:4px solid {nr_color};border-radius:10px;'>"
             f"<span style='font-size:1.3rem;'>{nr_icon}</span>"
             f"<div style='flex:1;'><div style='font-weight:700;font-size:0.9rem;color:#221C33;'>Nodes Ready</div>"
-            f"<div style='font-size:0.75rem;color:#8B85A0;'>{result.get('ready_count', 0)}/{result.get('expected_count', 0)} nodes are in Ready state</div></div></div>",
+            f"<div style='font-size:0.75rem;color:#8B85A0;'>{result.get('ready_count', 0)}/{result.get('expected_count', 0)} nodes are in Ready state ({ready_percent}%)</div>"
+            f"<div style='margin-top:8px;height:8px;background:#EDE7FB;border-radius:999px;overflow:hidden;'>"
+            f"<div style='width:{ready_percent}%;height:8px;background:{nr_color};border-radius:999px;'></div></div></div></div>",
             unsafe_allow_html=True,
         )
 

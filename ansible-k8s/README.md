@@ -28,6 +28,9 @@ ansible-k8s/
 5. **calico** (controlplane only) → applies the Calico CNI manifest
 6. **helm** (controlplane only) → installs Helm via the official install script
 7. **workers** (worker1, worker2) → runs `kubeadm join` using the stored join command
+8. **metrics_server** (controlplane only) → installs Metrics Server and enables `kubectl top`
+
+The control-plane role also fetches `/etc/kubernetes/admin.conf` to the Ansible controller at `{{ kubeconfig_local_path }}` so production checks can use a real kubeconfig instead of the default localhost fallback.
 
 ## Usage
 

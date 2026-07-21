@@ -8,6 +8,7 @@ running and ready, not just "deployed" by Ansible.
 
 import json
 import subprocess
+import time
 from pathlib import Path
 from typing import Dict, Any, Tuple
 
@@ -50,71 +51,111 @@ class HealthService:
         )
         return r.returncode, (r.stdout + r.stderr).strip()
 
+    def _remote_kubeconfig_path(self) -> str:
+        """Return the kubeconfig path for the SSH user on the control plane."""
+        _, ssh_user, _ = self._get_ssh_params()
+        if ssh_user == "root":
+            return "/root/.kube/config"
+        return f"/home/{ssh_user}/.kube/config"
+
     def check_k8s_health(self) -> Dict[str, Any]:
         """
         Verify all nodes are Ready and metrics-server is responding.
+
+        The check fails fast for real connectivity problems and only retries
+        briefly while the cluster is transitioning from partially ready to
+        fully ready.
         """
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get nodes -o json")
-        if rc != 0:
-            return {"verified": False, "error": "Failed to get nodes", "details": out}
-
-        try:
-            nodes_json = json.loads(out)
-        except Exception:
-            return {"verified": False, "error": "Invalid JSON from kubectl", "details": out[:200]}
-
-        items = nodes_json.get("items", [])
-        if not items:
-            return {"verified": False, "error": "No nodes found in cluster", "details": ""}
-
-        all_ready = True
-        ready_count = 0
-        nodes = []
-        for item in items:
-            name = item["metadata"]["name"]
-            conds = {c["type"]: c["status"] for c in item["status"].get("conditions", [])}
-            ready = conds.get("Ready", "Unknown") == "True"
-            if ready:
-                ready_count += 1
-            else:
-                all_ready = False
-            nodes.append({"name": name, "ready": ready})
-
-        # Check metrics server
-        rc, top_out = self._ssh("KUBECONFIG=/root/.kube/config kubectl top nodes --no-headers")
-        metrics_available = rc == 0 and "CPU(cores)" not in top_out and len(top_out.strip()) > 0
-
-        verified = all_ready and metrics_available
-
-        error_msg = None
-        if not all_ready:
-            error_msg = f"Only {ready_count}/{len(items)} nodes are Ready"
-        elif not metrics_available:
-            error_msg = "Metrics server is not responding (kubectl top nodes failed)"
-
-        return {
-            "verified": verified,
-            "all_ready": all_ready,
-            "metrics_available": metrics_available,
-            "expected_count": len(items),
-            "ready_count": ready_count,
-            "nodes": nodes,
-            "error": error_msg,
-            "details": top_out if not metrics_available else "OK"
+        deadline = time.monotonic() + 12
+        last_result: Dict[str, Any] = {
+            "verified": False,
+            "all_ready": False,
+            "metrics_available": False,
+            "expected_count": 0,
+            "ready_count": 0,
+            "ready_percent": 0,
+            "nodes": [],
+            "error": "Failed to get nodes",
+            "details": "",
         }
+
+        while True:
+            kubeconfig_path = self._remote_kubeconfig_path()
+            rc, out = self._ssh(f"KUBECONFIG={kubeconfig_path} kubectl get nodes -o json")
+            if rc != 0:
+                return {"verified": False, "error": "Failed to get nodes", "details": out}
+            else:
+                try:
+                    nodes_json = json.loads(out)
+                except Exception:
+                    return {"verified": False, "error": "Invalid JSON from kubectl", "details": out[:200]}
+                else:
+                    items = nodes_json.get("items", [])
+                    if not items:
+                        return {"verified": False, "error": "No nodes found in cluster", "details": ""}
+                    else:
+                        all_ready = True
+                        ready_count = 0
+                        nodes = []
+                        for item in items:
+                            name = item["metadata"]["name"]
+                            conds = {c["type"]: c["status"] for c in item["status"].get("conditions", [])}
+                            ready = conds.get("Ready", "Unknown") == "True"
+                            if ready:
+                                ready_count += 1
+                            else:
+                                all_ready = False
+                            nodes.append({"name": name, "ready": ready})
+
+                        expected_count = len(items)
+                        ready_percent = int(round((ready_count / expected_count) * 100)) if expected_count else 0
+                        metrics_available = False
+                        top_out = ""
+
+                        if all_ready:
+                            rc_top, top_out = self._ssh(f"KUBECONFIG={kubeconfig_path} kubectl top nodes --no-headers")
+                            metrics_available = rc_top == 0 and "CPU(cores)" not in top_out and len(top_out.strip()) > 0
+
+                        verified = all_ready and metrics_available
+
+                        error_msg = None
+                        if not all_ready:
+                            error_msg = f"Only {ready_count}/{expected_count} nodes are Ready ({ready_percent}%)"
+                        elif all_ready and not metrics_available:
+                            error_msg = "Metrics server is not responding (kubectl top nodes failed)"
+
+                        last_result = {
+                            "verified": verified,
+                            "all_ready": all_ready,
+                            "metrics_available": metrics_available,
+                            "expected_count": expected_count,
+                            "ready_count": ready_count,
+                            "ready_percent": ready_percent,
+                            "nodes": nodes,
+                            "error": error_msg,
+                            "details": top_out if all_ready and not metrics_available else "OK",
+                        }
+
+                        if verified:
+                            return last_result
+
+            if time.monotonic() >= deadline:
+                return last_result
+
+            time.sleep(5)
 
     def check_longhorn_health(self) -> Dict[str, Any]:
         """
         Verify longhorn pods are Running and storage class exists.
         """
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get pods -n longhorn-system --field-selector=status.phase!=Running -o name")
+        rc, out = self._ssh(f"KUBECONFIG={self._remote_kubeconfig_path()} kubectl get pods -n longhorn-system --field-selector=status.phase!=Running -o name")
         if rc != 0:
              return {"verified": False, "error": "Failed to check pods", "details": out}
         
         # If output is not empty, some pods are not running
         pods_running = len(out.strip()) == 0
         
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get sc longhorn")
+        rc, out = self._ssh(f"KUBECONFIG={self._remote_kubeconfig_path()} kubectl get sc longhorn")
         storage_class = rc == 0
         
         verified = pods_running and storage_class
@@ -137,13 +178,13 @@ class HealthService:
         """
         Verify ArgoCD server pod is running and service exists.
         """
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get pods -n argocd -l app.kubernetes.io/name=argocd-server --field-selector=status.phase=Running -o name")
+        rc, out = self._ssh(f"KUBECONFIG={self._remote_kubeconfig_path()} kubectl get pods -n argocd -l app.kubernetes.io/name=argocd-server --field-selector=status.phase=Running -o name")
         if rc != 0:
              return {"verified": False, "error": "Failed to check pods", "details": out}
              
         pods_running = len(out.strip()) > 0
         
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get svc argocd-server -n argocd")
+        rc, out = self._ssh(f"KUBECONFIG={self._remote_kubeconfig_path()} kubectl get svc argocd-server -n argocd")
         server_reachable = rc == 0
         
         verified = pods_running and server_reachable
@@ -166,13 +207,13 @@ class HealthService:
         """
         Verify SonarQube pod is running and service exists.
         """
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get pods -n sonarqube -l app=sonarqube --field-selector=status.phase=Running -o name")
+        rc, out = self._ssh(f"KUBECONFIG={self._remote_kubeconfig_path()} kubectl get pods -n sonarqube -l app=sonarqube --field-selector=status.phase=Running -o name")
         if rc != 0:
              return {"verified": False, "error": "Failed to check pods", "details": out}
              
         pods_running = len(out.strip()) > 0
         
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get svc sonarqube-sonarqube -n sonarqube")
+        rc, out = self._ssh(f"KUBECONFIG={self._remote_kubeconfig_path()} kubectl get svc sonarqube-sonarqube -n sonarqube")
         service_ok = rc == 0
         
         verified = pods_running and service_ok
@@ -195,8 +236,9 @@ class HealthService:
         """
         Verify Prometheus and Grafana pods are running.
         """
-        rc, out_prom = self._ssh("KUBECONFIG=/root/.kube/config kubectl get pods -n monitoring -l app.kubernetes.io/name=prometheus --field-selector=status.phase=Running -o name")
-        rc2, out_graf = self._ssh("KUBECONFIG=/root/.kube/config kubectl get pods -n monitoring -l app.kubernetes.io/name=grafana --field-selector=status.phase=Running -o name")
+        kubeconfig_path = self._remote_kubeconfig_path()
+        rc, out_prom = self._ssh(f"KUBECONFIG={kubeconfig_path} kubectl get pods -n monitoring -l app.kubernetes.io/name=prometheus --field-selector=status.phase=Running -o name")
+        rc2, out_graf = self._ssh(f"KUBECONFIG={kubeconfig_path} kubectl get pods -n monitoring -l app.kubernetes.io/name=grafana --field-selector=status.phase=Running -o name")
         
         if rc != 0 or rc2 != 0:
              return {"verified": False, "error": "Failed to check pods", "details": f"{out_prom} {out_graf}"}
