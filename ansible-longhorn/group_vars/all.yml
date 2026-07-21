@@ -2,7 +2,7 @@
 # Longhorn deployment variables
 
 # ---- Worker disk preparation ----
-longhorn_disk_device: "/dev/vdb"
+longhorn_disk_device: "/dev/sdc"
 longhorn_fs_type: "ext4"
 longhorn_mount_dir: "/var/lib/longhorn"
 

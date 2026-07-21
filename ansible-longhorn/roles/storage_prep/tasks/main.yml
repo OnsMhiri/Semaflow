@@ -58,3 +58,15 @@
 - name: Display mount status
   debug:
     var: findmnt_out.stdout_lines
+
+# Longhorn CSI driver (longhorn-driver-deployer) needs access to the kubelet
+# plugin directories. By default kubeadm creates them with mode 750 (root-only),
+# which causes the driver-deployer container to crash with exit code 1.
+- name: Ensure kubelet plugin directories are accessible for CSI drivers
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /var/lib/kubelet/plugins
+    - /var/lib/kubelet/plugins_registry
