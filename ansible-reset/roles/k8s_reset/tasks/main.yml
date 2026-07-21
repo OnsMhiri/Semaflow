@@ -32,6 +32,12 @@
     path: "/root/.kube"
     state: absent
 
+- name: Remove SSH user .kube directory
+  file:
+    path: "~{{ ansible_user }}/.kube"
+    state: absent
+  when: ansible_user is defined and ansible_user != 'root'
+
 - name: Stop and disable kubelet
   systemd:
     name: kubelet

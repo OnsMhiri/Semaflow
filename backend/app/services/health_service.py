@@ -44,17 +44,23 @@ class HealthService:
         r = subprocess.run(
             ["ssh", "-i", key_path,
              "-o", "StrictHostKeyChecking=no",
+             "-o", "UserKnownHostsFile=/dev/null",
              "-o", "ConnectTimeout=8",
              f"{ssh_user}@{cp_ip}", cmd],
             capture_output=True, text=True, timeout=timeout,
         )
-        return r.returncode, (r.stdout + r.stderr).strip()
+        stdout = r.stdout.strip()
+        stderr = r.stderr.strip()
+        if r.returncode == 0:
+            return 0, stdout
+        else:
+            return r.returncode, f"{stdout}\n{stderr}".strip()
 
     def check_k8s_health(self) -> Dict[str, Any]:
         """
         Verify all nodes are Ready and metrics-server is responding.
         """
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get nodes -o json")
+        rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get nodes -o json")
         if rc != 0:
             return {"verified": False, "error": "Failed to get nodes", "details": out}
 
@@ -81,7 +87,7 @@ class HealthService:
             nodes.append({"name": name, "ready": ready})
 
         # Check metrics server
-        rc, top_out = self._ssh("KUBECONFIG=/root/.kube/config kubectl top nodes --no-headers")
+        rc, top_out = self._ssh("KUBECONFIG=~/.kube/config kubectl top nodes --no-headers")
         metrics_available = rc == 0 and "CPU(cores)" not in top_out and len(top_out.strip()) > 0
 
         verified = all_ready and metrics_available
@@ -107,14 +113,14 @@ class HealthService:
         """
         Verify longhorn pods are Running and storage class exists.
         """
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get pods -n longhorn-system --field-selector=status.phase!=Running -o name")
+        rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get pods -n longhorn-system --field-selector=status.phase!=Running -o name")
         if rc != 0:
              return {"verified": False, "error": "Failed to check pods", "details": out}
         
         # If output is not empty, some pods are not running
         pods_running = len(out.strip()) == 0
         
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get sc longhorn")
+        rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get sc longhorn")
         storage_class = rc == 0
         
         verified = pods_running and storage_class
@@ -137,13 +143,13 @@ class HealthService:
         """
         Verify ArgoCD server pod is running and service exists.
         """
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get pods -n argocd -l app.kubernetes.io/name=argocd-server --field-selector=status.phase=Running -o name")
+        rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get pods -n argocd -l app.kubernetes.io/name=argocd-server --field-selector=status.phase=Running -o name")
         if rc != 0:
              return {"verified": False, "error": "Failed to check pods", "details": out}
              
         pods_running = len(out.strip()) > 0
         
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get svc argocd-server -n argocd")
+        rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get svc argocd-server -n argocd")
         server_reachable = rc == 0
         
         verified = pods_running and server_reachable
@@ -166,13 +172,13 @@ class HealthService:
         """
         Verify SonarQube pod is running and service exists.
         """
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get pods -n sonarqube -l app=sonarqube --field-selector=status.phase=Running -o name")
+        rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get pods -n sonarqube -l app=sonarqube --field-selector=status.phase=Running -o name")
         if rc != 0:
              return {"verified": False, "error": "Failed to check pods", "details": out}
              
         pods_running = len(out.strip()) > 0
         
-        rc, out = self._ssh("KUBECONFIG=/root/.kube/config kubectl get svc sonarqube-sonarqube -n sonarqube")
+        rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get svc sonarqube-sonarqube -n sonarqube")
         service_ok = rc == 0
         
         verified = pods_running and service_ok
@@ -195,8 +201,8 @@ class HealthService:
         """
         Verify Prometheus and Grafana pods are running.
         """
-        rc, out_prom = self._ssh("KUBECONFIG=/root/.kube/config kubectl get pods -n monitoring -l app.kubernetes.io/name=prometheus --field-selector=status.phase=Running -o name")
-        rc2, out_graf = self._ssh("KUBECONFIG=/root/.kube/config kubectl get pods -n monitoring -l app.kubernetes.io/name=grafana --field-selector=status.phase=Running -o name")
+        rc, out_prom = self._ssh("KUBECONFIG=~/.kube/config kubectl get pods -n monitoring -l app.kubernetes.io/name=prometheus --field-selector=status.phase=Running -o name")
+        rc2, out_graf = self._ssh("KUBECONFIG=~/.kube/config kubectl get pods -n monitoring -l app.kubernetes.io/name=grafana --field-selector=status.phase=Running -o name")
         
         if rc != 0 or rc2 != 0:
              return {"verified": False, "error": "Failed to check pods", "details": f"{out_prom} {out_graf}"}

@@ -428,11 +428,17 @@ def cluster_verify() -> dict:
         r = subprocess.run(
             ["ssh", "-i", key_path,
              "-o", "StrictHostKeyChecking=no",
+             "-o", "UserKnownHostsFile=/dev/null",
              "-o", "ConnectTimeout=8",
              f"{ssh_user}@{cp_ip}", cmd],
             capture_output=True, text=True, timeout=20,
         )
-        return r.returncode, (r.stdout + r.stderr).strip()
+        stdout = r.stdout.strip()
+        stderr = r.stderr.strip()
+        if r.returncode == 0:
+            return 0, stdout
+        else:
+            return r.returncode, f"{stdout}\n{stderr}".strip()
 
     result = {"containerd": {}, "calico": {}, "error": None}
 
@@ -446,7 +452,7 @@ def cluster_verify() -> dict:
 
     try:
         rc, out = _ssh(
-            "KUBECONFIG=/root/.kube/config kubectl get pods -n kube-system "
+            "KUBECONFIG=~/.kube/config kubectl get pods -n kube-system "
             "-l k8s-app=calico-node --no-headers 2>&1"
         )
         running = "Running" in out
@@ -486,14 +492,20 @@ def cluster_nodes() -> dict:
         r = subprocess.run(
             ["ssh", "-i", key_path,
              "-o", "StrictHostKeyChecking=no",
+             "-o", "UserKnownHostsFile=/dev/null",
              "-o", "ConnectTimeout=8",
              f"{ssh_user}@{cp_ip}", cmd],
             capture_output=True, text=True, timeout=30,
         )
-        return r.returncode, (r.stdout + r.stderr).strip()
+        stdout = r.stdout.strip()
+        stderr = r.stderr.strip()
+        if r.returncode == 0:
+            return 0, stdout
+        else:
+            return r.returncode, f"{stdout}\n{stderr}".strip()
 
     # 1. get nodes JSON
-    rc, out = _ssh("KUBECONFIG=/root/.kube/config kubectl get nodes -o json 2>&1")
+    rc, out = _ssh("KUBECONFIG=~/.kube/config kubectl get nodes -o json 2>&1")
     if rc != 0:
         return {"nodes": [], "error": out}
 
@@ -504,7 +516,7 @@ def cluster_nodes() -> dict:
 
     # 2. kubectl top nodes (may not be available — best-effort)
     _, top_out = _ssh(
-        "KUBECONFIG=/root/.kube/config kubectl top nodes --no-headers 2>&1"
+        "KUBECONFIG=~/.kube/config kubectl top nodes --no-headers 2>&1"
     )
     # parse "NAME  CPU(cores)  CPU%  MEMORY(bytes)  MEMORY%"
     top_map: dict = {}

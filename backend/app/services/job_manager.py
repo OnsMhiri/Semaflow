@@ -79,9 +79,13 @@ class JobManager:
         playbook: str = "site.yml",
         extra_args: Optional[List[str]] = None,
         on_done: Optional[OnJobDone] = None,
+        inventory_path: Optional[str] = None,
     ) -> str:
         job_id = str(uuid4())[:8]
-        command_parts = ["ansible-playbook", playbook] + (extra_args or [])
+        # Always pass -i explicitly so Ansible picks up the inventory even when
+        # ansible.cfg is ignored (WSL world-writable directory warning).
+        inv = inventory_path or str(self.repo_root / "inventory" / "hosts.yml")
+        command_parts = ["ansible-playbook", "-i", inv, playbook] + (extra_args or [])
         job = Job(
             id=job_id,
             component=component,
@@ -175,6 +179,9 @@ class JobManager:
         folder_lookup: Dict[str, str],
         on_job_done: Optional[OnJobDone],
     ) -> None:
+        # Always pass -i explicitly so Ansible picks up the inventory even when
+        # ansible.cfg is ignored (WSL world-writable directory warning).
+        inv = str(self.repo_root / "inventory" / "hosts.yml")
         workflow.status = "running"
         for component in workflow.components:
             workflow.current_component = component
@@ -184,7 +191,7 @@ class JobManager:
                 id=job_id,
                 component=component,
                 folder=folder,
-                command="ansible-playbook site.yml",
+                command=f"ansible-playbook -i {inv} site.yml",
             )
             with self._global_lock:
                 self._jobs[job_id] = job
@@ -193,7 +200,7 @@ class JobManager:
             # _run_job is synchronous/blocking here (we are already inside the
             # workflow's own background thread), so on_job_done fires before
             # this call returns.
-            self._run_job(job, ["ansible-playbook", "site.yml"], on_job_done)
+            self._run_job(job, ["ansible-playbook", "-i", inv, "site.yml"], on_job_done)
 
             if job.status != "success":
                 workflow.status = "failed"
