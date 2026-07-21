@@ -1,9 +1,33 @@
 ---
 # Common prerequisites for all Kubernetes nodes
 
+- name: Kill unattended-upgrades if running (prevents APT lock)
+  shell: |
+    systemctl stop unattended-upgrades 2>/dev/null || true
+    killall unattended-upgrades 2>/dev/null || true
+    killall apt apt-get dpkg 2>/dev/null || true
+    sleep 2
+  become: yes
+  ignore_errors: yes
+
+- name: Remove stale APT lock files
+  file:
+    path: "{{ item }}"
+    state: absent
+  become: yes
+  loop:
+    - /var/lib/dpkg/lock-frontend
+    - /var/lib/dpkg/lock
+    - /var/cache/apt/archives/lock
+    - /var/lib/apt/lists/lock
+  ignore_errors: yes
+
 - name: Update apt cache
   apt:
     update_cache: yes
+    cache_valid_time: 3600
+  async: 120
+  poll: 10
 
 - name: Install base packages
   apt:

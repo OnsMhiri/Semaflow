@@ -30,6 +30,25 @@
     owner: "{{ ansible_env.USER | default('root') }}"
     mode: "0600"
 
+- name: Create .kube directory for SSH user
+  file:
+    path: "~{{ ansible_user }}/.kube"
+    state: directory
+    mode: "0755"
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+  when: ansible_user is defined and ansible_user != 'root'
+
+- name: Copy admin.conf to SSH user kubeconfig
+  copy:
+    src: /etc/kubernetes/admin.conf
+    dest: "~{{ ansible_user }}/.kube/config"
+    remote_src: yes
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: "0600"
+  when: ansible_user is defined and ansible_user != 'root'
+
 - name: Generate kubeadm join command
   command: kubeadm token create --print-join-command
   register: kubeadm_join_command
