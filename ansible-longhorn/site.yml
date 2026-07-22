@@ -1,6 +1,46 @@
 ---
 # Playbook - Longhorn distributed storage deployment
 
+- name: Prepare iSCSI prerequisites on all nodes
+  hosts: all
+  become: yes
+  tasks:
+    - name: Install open-iscsi and nfs-common
+      apt:
+        name:
+          - open-iscsi
+          - nfs-common
+        state: present
+        update_cache: yes
+
+    - name: Load iscsi_tcp kernel module
+      modprobe:
+        name: iscsi_tcp
+        state: present
+
+    - name: Ensure iscsi_tcp module loads at boot
+      lineinfile:
+        path: /etc/modules-load.d/iscsi.conf
+        line: "iscsi_tcp"
+        create: yes
+        mode: "0644"
+
+    - name: Enable and start iscsid service
+      systemd:
+        name: iscsid
+        enabled: yes
+        state: started
+
+    - name: Verify iscsi_tcp module is loaded
+      command: lsmod
+      register: lsmod_output
+      changed_when: false
+
+    - name: Confirm iscsi_tcp module is active
+      debug:
+        msg: "iscsi_tcp module is loaded and active"
+      when: "'iscsi_tcp' in lsmod_output.stdout"
+
 - name: Prepare block storage on worker nodes
   hosts: workers
   become: yes

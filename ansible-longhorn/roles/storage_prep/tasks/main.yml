@@ -10,20 +10,6 @@
   debug:
     var: lsblk_out.stdout_lines
 
-- name: Install open-iscsi and nfs-common
-  apt:
-    name:
-      - open-iscsi
-      - nfs-common
-    state: present
-    update_cache: yes
-
-- name: Enable and start iscsid service
-  systemd:
-    name: iscsid
-    enabled: yes
-    state: started
-
 - name: Check current filesystem on the Longhorn disk
   command: "blkid -o value -s TYPE {{ longhorn_disk_device }}"
   register: longhorn_disk_fs
@@ -62,7 +48,23 @@
 # Longhorn CSI driver (longhorn-driver-deployer) needs access to the kubelet
 # plugin directories. By default kubeadm creates them with mode 750 (root-only),
 # which causes the driver-deployer container to crash with exit code 1.
-- name: Ensure kubelet plugin directories are accessible for CSI drivers
+# A systemd drop-in ensures the chmod is re-applied on every kubelet restart.
+- name: Create kubelet systemd drop-in directory
+  file:
+    path: /etc/systemd/system/kubelet.service.d
+    state: directory
+    mode: "0755"
+
+- name: Create systemd drop-in to keep kubelet plugin dirs accessible for CSI
+  copy:
+    dest: /etc/systemd/system/kubelet.service.d/10-csi-perms.conf
+    content: |
+      [Service]
+      ExecStartPost=/bin/chmod 755 /var/lib/kubelet/plugins /var/lib/kubelet/plugins_registry
+    mode: "0644"
+  notify: Reload systemd and restart kubelet
+
+- name: Ensure kubelet plugin directories are accessible right now (immediate fix)
   file:
     path: "{{ item }}"
     state: directory
