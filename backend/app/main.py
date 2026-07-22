@@ -540,16 +540,50 @@ def cluster_nodes() -> dict:
         conds   = {c["type"]: c["status"] for c in item["status"].get("conditions", [])}
         ready   = conds.get("Ready", "Unknown") == "True"
 
+        # Extract internal IP from node addresses
+        addresses = item["status"].get("addresses", [])
+        ip = next((a["address"] for a in addresses if a["type"] == "InternalIP"), "—")
+
+        # Extract capacity: cpu (cores) and memory (Ki → GB)
+        capacity = item["status"].get("capacity", {})
+        try:
+            cpu_cores = int(capacity.get("cpu", 0))
+        except (ValueError, TypeError):
+            cpu_cores = 0
+        try:
+            mem_ki = int(capacity.get("memory", "0Ki").rstrip("Ki"))
+            mem_gb = round(mem_ki / (1024 * 1024), 1)
+        except (ValueError, TypeError):
+            mem_gb = 0
+
+        # Usage percentages from kubectl top (used%), available = 100 - used
         top = top_map.get(name, {})
+        try:
+            cpu_used_pct = int(top.get("cpu_pct", 0))
+        except (ValueError, TypeError):
+            cpu_used_pct = 0
+        try:
+            ram_used_pct = int(top.get("ram_pct", 0))
+        except (ValueError, TypeError):
+            ram_used_pct = 0
+
+        cpu_available_pct = max(0, 100 - cpu_used_pct)
+        ram_available_pct = max(0, 100 - ram_used_pct)
+
         nodes.append({
-            "name":     name,
-            "role":     role,
-            "ready":    ready,
-            "version":  version,
-            "cpu_pct":  top.get("cpu_pct",  "—"),
-            "cpu_raw":  top.get("cpu_raw",  "—"),
-            "ram_pct":  top.get("ram_pct",  "—"),
-            "ram_raw":  top.get("ram_raw",  "—"),
+            "name":               name,
+            "role":               role,
+            "ready":              ready,
+            "version":            version,
+            "ip":                 ip,
+            "cpu_cores":          cpu_cores,
+            "mem_gb":             mem_gb,
+            "cpu_pct":            top.get("cpu_pct", "—"),
+            "cpu_raw":            top.get("cpu_raw", "—"),
+            "ram_pct":            top.get("ram_pct", "—"),
+            "ram_raw":            top.get("ram_raw", "—"),
+            "cpu_available_pct":  cpu_available_pct,
+            "ram_available_pct":  ram_available_pct,
         })
 
     return {"nodes": nodes, "error": None}
