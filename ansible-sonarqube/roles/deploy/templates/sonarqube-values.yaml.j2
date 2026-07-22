@@ -4,9 +4,7 @@ persistence:
   size: {{ sonarqube_storage_size }}
 service:
   type: NodePort
-  nodePort: {{ sonarqube_nodeport }}
+  annotations: {}
 monitoringPasscode: "{{ sonarqube_monitoring_passcode }}"
-community:
-  enabled: true
 nodeSelector:
   role: sonarqube

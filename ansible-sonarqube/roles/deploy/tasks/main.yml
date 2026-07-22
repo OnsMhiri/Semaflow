@@ -25,6 +25,7 @@
     helm upgrade --install {{ sonarqube_helm_release_name }}
     {{ sonarqube_helm_chart }}
     -f /tmp/sonarqube-values.yaml
+    --set service.nodePort={{ sonarqube_nodeport }}
     --namespace {{ sonarqube_namespace }}
   register: helm_install
   changed_when: "'STATUS: deployed' in helm_install.stdout"
@@ -32,7 +33,7 @@
 - name: Wait for SonarQube pod to be running
   command: >
     kubectl get pods -n {{ sonarqube_namespace }}
-    -l app=sonarqube
+    -l app.kubernetes.io/name=sonarqube
     -o jsonpath='{.items[0].status.phase}'
   register: sonarqube_pod_status
   retries: 30
