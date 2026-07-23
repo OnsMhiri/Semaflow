@@ -58,6 +58,7 @@ class Workflow:
 OnJobDone = Callable[[str, bool, str], None]  # component, success, job_id
 
 
+import json
 class JobManager:
     """Runs ansible-playbook executions in background threads and keeps
     their live stdout/stderr available for polling from the API.
@@ -67,11 +68,67 @@ class JobManager:
         self.repo_root = repo_root
         self.log_dir = log_dir or (repo_root / "backend" / "data" / "job_logs")
         self.log_dir.mkdir(parents=True, exist_ok=True)
+        self.jobs_file = repo_root / "backend" / "data" / "jobs.json"
         self._jobs: Dict[str, Job] = {}
         self._workflows: Dict[str, Workflow] = {}
         self._global_lock = threading.Lock()
+        self._load_jobs()
+
+    def _load_jobs(self) -> None:
+        if not self.jobs_file.exists():
+            return
+        try:
+            with open(self.jobs_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            for jid, jdata in data.items():
+                job = Job(
+                    id=jdata["id"],
+                    component=jdata["component"],
+                    folder=jdata["folder"],
+                    command=jdata["command"],
+                    status=jdata["status"],
+                    return_code=jdata.get("return_code"),
+                    started_at=jdata.get("started_at"),
+                    finished_at=jdata.get("finished_at"),
+                )
+                log_file = self.log_dir / f"{job.id}.log"
+                if log_file.exists():
+                    try:
+                        with open(log_file, "r", encoding="utf-8") as lf:
+                            job.logs = [line.rstrip('\n') for line in lf]
+                    except Exception:
+                        pass
+                self._jobs[jid] = job
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).error(f"Failed to load jobs: {e}")
+
+    def _save_jobs(self) -> None:
+        try:
+            with self._global_lock:
+                data = {}
+                for jid, job in self._jobs.items():
+                    data[jid] = {
+                        "id": job.id,
+                        "component": job.component,
+                        "folder": job.folder,
+                        "command": job.command,
+                        "status": job.status,
+                        "return_code": job.return_code,
+                        "started_at": job.started_at,
+                        "finished_at": job.finished_at,
+                    }
+            with open(self.jobs_file, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+        except Exception:
+            pass
 
     # -- single job -----------------------------------------------------
+    def _inventory_arg(self, folder: str) -> List[str]:
+        """Return the -i flag with an absolute inventory path so it works
+        regardless of the working directory the playbook runs from."""
+        return ["-i", str((self.repo_root / "inventory" / "hosts.yml").resolve())]
+
     def start_job(
         self,
         component: str,
@@ -81,7 +138,8 @@ class JobManager:
         on_done: Optional[OnJobDone] = None,
     ) -> str:
         job_id = str(uuid4())[:8]
-        command_parts = ["ansible-playbook", playbook] + (extra_args or [])
+        inventory_args = self._inventory_arg(folder)
+        command_parts = ["ansible-playbook", playbook] + inventory_args + (extra_args or [])
         job = Job(
             id=job_id,
             component=component,
@@ -90,6 +148,7 @@ class JobManager:
         )
         with self._global_lock:
             self._jobs[job_id] = job
+        self._save_jobs()
 
         thread = threading.Thread(
             target=self._run_job,
@@ -137,6 +196,7 @@ class JobManager:
             job.status = "failed"
         finally:
             job.finished_at = _now()
+            self._save_jobs()
             if on_done:
                 on_done(job.component, job.status == "success", job.id)
 
@@ -179,12 +239,14 @@ class JobManager:
         for component in workflow.components:
             workflow.current_component = component
             folder = folder_lookup[component]
+            inventory_args = self._inventory_arg(folder)
+            command_parts = ["ansible-playbook", "site.yml"] + inventory_args
             job_id = str(uuid4())[:8]
             job = Job(
                 id=job_id,
                 component=component,
                 folder=folder,
-                command="ansible-playbook site.yml",
+                command=" ".join(command_parts),
             )
             with self._global_lock:
                 self._jobs[job_id] = job
@@ -193,7 +255,7 @@ class JobManager:
             # _run_job is synchronous/blocking here (we are already inside the
             # workflow's own background thread), so on_job_done fires before
             # this call returns.
-            self._run_job(job, ["ansible-playbook", "site.yml"], on_job_done)
+            self._run_job(job, command_parts, on_job_done)
 
             if job.status != "success":
                 workflow.status = "failed"

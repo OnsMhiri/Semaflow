@@ -1,0 +1,212 @@
+{
+  "9a73ace0": {
+    "id": "9a73ace0",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 4,
+    "started_at": "2026-07-22T09:17:10.639233+00:00",
+    "finished_at": "2026-07-22T09:17:11.432205+00:00"
+  },
+  "3c66b864": {
+    "id": "3c66b864",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 4,
+    "started_at": "2026-07-22T09:17:39.200274+00:00",
+    "finished_at": "2026-07-22T09:17:39.987845+00:00"
+  },
+  "656a74ec": {
+    "id": "656a74ec",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 4,
+    "started_at": "2026-07-22T09:20:40.353369+00:00",
+    "finished_at": "2026-07-22T09:20:41.189682+00:00"
+  },
+  "05eef43a": {
+    "id": "05eef43a",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 4,
+    "started_at": "2026-07-22T09:23:50.788980+00:00",
+    "finished_at": "2026-07-22T09:23:51.943986+00:00"
+  },
+  "fdbbba1e": {
+    "id": "fdbbba1e",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 4,
+    "started_at": "2026-07-22T09:24:08.459531+00:00",
+    "finished_at": "2026-07-22T09:24:09.438372+00:00"
+  },
+  "f14d027a": {
+    "id": "f14d027a",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 4,
+    "started_at": "2026-07-22T09:25:46.242456+00:00",
+    "finished_at": "2026-07-22T09:25:47.723529+00:00"
+  },
+  "4f78076d": {
+    "id": "4f78076d",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 4,
+    "started_at": "2026-07-22T09:26:01.987427+00:00",
+    "finished_at": "2026-07-22T09:26:03.061746+00:00"
+  },
+  "88259901": {
+    "id": "88259901",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 4,
+    "started_at": "2026-07-22T09:26:35.379240+00:00",
+    "finished_at": "2026-07-22T09:26:36.095475+00:00"
+  },
+  "1e7d291e": {
+    "id": "1e7d291e",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 4,
+    "started_at": "2026-07-22T09:27:16.478628+00:00",
+    "finished_at": "2026-07-22T09:27:17.354965+00:00"
+  },
+  "9169add2": {
+    "id": "9169add2",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 4,
+    "started_at": "2026-07-22T09:28:04.154121+00:00",
+    "finished_at": "2026-07-22T09:28:05.135027+00:00"
+  },
+  "96654425": {
+    "id": "96654425",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 4,
+    "started_at": "2026-07-22T09:43:00.722565+00:00",
+    "finished_at": "2026-07-22T09:43:01.988634+00:00"
+  },
+  "a8209310": {
+    "id": "a8209310",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 4,
+    "started_at": "2026-07-22T09:43:17.673462+00:00",
+    "finished_at": "2026-07-22T09:43:18.602410+00:00"
+  },
+  "94e0d740": {
+    "id": "94e0d740",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "success",
+    "return_code": 0,
+    "started_at": "2026-07-22T09:45:41.936609+00:00",
+    "finished_at": "2026-07-22T09:45:48.196389+00:00"
+  },
+  "ae73c254": {
+    "id": "ae73c254",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "success",
+    "return_code": 0,
+    "started_at": "2026-07-22T09:50:00.961420+00:00",
+    "finished_at": "2026-07-22T09:50:03.675550+00:00"
+  },
+  "3e2203b3": {
+    "id": "3e2203b3",
+    "component": "k8s",
+    "folder": "ansible-k8s",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "success",
+    "return_code": 0,
+    "started_at": "2026-07-22T09:54:07.263658+00:00",
+    "finished_at": "2026-07-22T10:07:58.902699+00:00"
+  },
+  "8b24e007": {
+    "id": "8b24e007",
+    "component": "longhorn",
+    "folder": "ansible-longhorn",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 2,
+    "started_at": "2026-07-22T10:14:14.474034+00:00",
+    "finished_at": "2026-07-22T10:19:47.040131+00:00"
+  },
+  "547fe50c": {
+    "id": "547fe50c",
+    "component": "longhorn",
+    "folder": "ansible-longhorn",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "success",
+    "return_code": 0,
+    "started_at": "2026-07-22T13:24:51.451974+00:00",
+    "finished_at": "2026-07-22T13:26:07.350759+00:00"
+  },
+  "4760ebdc": {
+    "id": "4760ebdc",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "success",
+    "return_code": 0,
+    "started_at": "2026-07-22T13:51:39.201364+00:00",
+    "finished_at": "2026-07-22T13:51:41.709530+00:00"
+  },
+  "f04e51c4": {
+    "id": "f04e51c4",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "success",
+    "return_code": 0,
+    "started_at": "2026-07-22T13:52:45.129228+00:00",
+    "finished_at": "2026-07-22T13:52:47.478302+00:00"
+  },
+  "a23dd833": {
+    "id": "a23dd833",
+    "component": "bootstrap",
+    "folder": "ansible-bootstrap",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "success",
+    "return_code": 0,
+    "started_at": "2026-07-23T09:41:45.228379+00:00",
+    "finished_at": "2026-07-23T09:41:49.414460+00:00"
+  },
+  "1c34cfc0": {
+    "id": "1c34cfc0",
+    "component": "k8s",
+    "folder": "ansible-k8s",
+    "command": "ansible-playbook site.yml -i /home/chakster/Documents/Internship-Devops/inventory/hosts.yml",
+    "status": "failed",
+    "return_code": 2,
+    "started_at": "2026-07-23T09:44:15.071052+00:00",
+    "finished_at": "2026-07-23T09:55:37.201426+00:00"
+  }
+}

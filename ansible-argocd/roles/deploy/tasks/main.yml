@@ -1,24 +1,48 @@
 ---
+- name: Check if Helm is installed
+  command: helm version --short
+  register: helm_check
+  changed_when: false
+  failed_when: false
+
+- name: Fail if Helm is not installed
+  fail:
+    msg: "Helm is not installed on this node. Please install Helm first (run ansible-k8s playbook)."
+  when: helm_check.rc != 0
+
+- name: Check if ArgoCD is already deployed
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl get namespace {{ argocd_namespace }} --no-headers -o name
+  register: argocd_ns_check
+  changed_when: false
+  failed_when: false
+
 - name: Add ArgoCD Helm repository
   command: helm repo add {{ argocd_helm_repo_name }} {{ argocd_helm_repo_url }}
   register: helm_repo_add
   changed_when: "'has been added' in helm_repo_add.stdout"
   failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+  when: argocd_ns_check.stdout == ""
 
 - name: Update Helm repositories
   command: helm repo update
+  when: argocd_ns_check.stdout == ""
 
 - name: Create argocd namespace
   command: kubectl create namespace {{ argocd_namespace }}
   register: ns_create
   changed_when: ns_create.rc == 0
   failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+  when: argocd_ns_check.stdout == ""
 
 - name: Copy ArgoCD Helm values file
   template:
     src: argocd-values.yaml.j2
     dest: /tmp/argocd-values.yaml
     mode: "0644"
+  when: argocd_ns_check.stdout == ""
 
 - name: Install ArgoCD via Helm
   command: >
@@ -28,18 +52,38 @@
     --namespace {{ argocd_namespace }}
   register: helm_install
   changed_when: "'STATUS: deployed' in helm_install.stdout"
+  when: argocd_ns_check.stdout == ""
 
-- name: Wait for ArgoCD server pod to be running
+- name: Wait for all ArgoCD pods to be Running
   command: >
     kubectl get pods -n {{ argocd_namespace }}
-    -l app.kubernetes.io/name=argocd-server
-    -o jsonpath='{.items[0].status.phase}'
-  register: argocd_pod_status
-  retries: 30
+    --no-headers
+    -o custom-columns='NAME:.metadata.name,STATUS:.status.phase'
+  register: argocd_pods_status
+  retries: 60
   delay: 10
-  until: argocd_pod_status.stdout == "Running"
+  until: >
+    (argocd_pods_status.stdout_lines | length > 0)
+    and (argocd_pods_status.stdout_lines | select('search', 'Running') | list | length == (argocd_pods_status.stdout_lines | length))
+    and (argocd_pods_status.stdout_lines | select('search', 'Pending') | list | length == 0)
+    and (argocd_pods_status.stdout_lines | select('search', 'CrashLoopBackOff') | list | length == 0)
+    and (argocd_pods_status.stdout_lines | select('search', 'Error') | list | length == 0)
+    and (argocd_pods_status.stdout_lines | select('search', 'Init:') | list | length == 0)
+    and (argocd_pods_status.stdout_lines | select('search', 'Terminating') | list | length == 0)
+    and (argocd_pods_status.stdout_lines | select('search', 'ImagePullBackOff') | list | length == 0)
+    and (argocd_pods_status.stdout_lines | select('search', 'ErrImagePull') | list | length == 0)
   changed_when: false
-  ignore_errors: yes
+
+- name: Assert all ArgoCD pods are Running
+  command: >
+    kubectl -n {{ argocd_namespace }} get pods
+    -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.phase}{"\t"}{.status.containerStatuses[*].ready}{"\n"}{end}'
+  register: argocd_final_pods
+  changed_when: false
+
+- name: Display ArgoCD pod status
+  debug:
+    var: argocd_final_pods.stdout_lines
 
 - name: Patch argocd-server service to NodePort
   command: >
@@ -60,13 +104,25 @@
   register: argocd_pods
   changed_when: false
 
+- name: Get ArgoCD target node IP
+  set_fact:
+    argocd_node_ip: >-
+      {%- set ns = groups['argocd_node'] | default([]) -%}
+      {%- if ns | length > 0 -%}
+        {{ hostvars[ns[0]]['ansible_host'] | default('localhost') }}
+      {%- elif groups['workers'] | default([]) | length > 0 -%}
+        {{ hostvars[groups['workers'][0]]['ansible_host'] | default('localhost') }}
+      {%- else -%}
+        {{ hostvars[groups['control_plane'][0]]['ansible_host'] | default('localhost') }}
+      {%- endif -%}
+
 - name: Display ArgoCD access info
   debug:
     msg:
       - "============================================"
       - "ArgoCD is deployed!"
       - "============================================"
-      - "URL:      http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ argocd_nodeport }}"
+      - "URL:      http://{{ argocd_node_ip }}:{{ argocd_nodeport }}"
       - "Username: admin"
       - "Password: {{ argocd_admin_password.stdout }}"
       - "============================================"

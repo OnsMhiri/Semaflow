@@ -4,24 +4,24 @@
       "name": "bootstrap",
       "tab": "cluster",
       "folder": "ansible-bootstrap",
-      "status": "remaining",
+      "status": "deployed",
       "description": "Connectivity & system requirements check",
-      "last_job_id": "3e83e533",
-      "last_updated": "2026-07-20T20:37:53.128654+00:00",
-      "owner": "admin",
+      "last_job_id": "f04e51c4",
+      "last_updated": "2026-07-22T13:52:47.478554+00:00",
+      "owner": "omar",
       "verified": false
     },
     {
       "name": "kubernetes_cluster",
       "tab": "cluster",
       "folder": "ansible-k8s",
-      "status": "remaining",
+      "status": "running",
       "description": "Kubernetes control plane + workers (includes OS prep)",
-      "last_job_id": "db97c992",
-      "last_updated": "2026-07-20T20:37:53.128680+00:00",
-      "owner": "admin",
+      "last_job_id": "pending",
+      "last_updated": "2026-07-22T13:53:00.507666+00:00",
+      "owner": "omar",
       "verified": false,
-      "verification_details": "error: error loading config file \"/home/vagrant/.kube/config\": couldn't get version/kind; json parse error: json: cannot unmarshal string into Go value of type struct { APIVersion string \"json:\\\"apiVersion,omitempty\\\"\"; Kind string \"json:\\\"kind,omitempty\\\"\" }"
+      "verification_details": "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nIT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!\nSomeone could be eavesdropping on you right now (man-in-the-middle attack)!\nIt is also possible that a host key has just been changed.\nThe fingerprint for the ED25519 key sent by the remote host is\nSHA256:VGfnbRK/Otb57XlmBrLLT+tVPZ3F7A9NaoyyLZ43sPo.\nPlease contact your system administrator.\nAdd correct host key in /home/chakster/.ssh/known_hosts to get rid of this message.\nOffending ECDSA key in /home/chakster/.ssh/known_hosts:61\n  remove with:\n  ssh-keygen -f '/home/chakster/.ssh/known_hosts' -R '192.168.50.10'\nPassword authentication is disabled to avoid man-in-the-middle attacks.\nKeyboard-interactive authentication is disabled to avoid man-in-the-middle attacks.\nUpdateHostkeys is disabled because the host key is not trusted.\nsudo: kubectl: command not found"
     },
     {
       "name": "longhorn",
@@ -29,8 +29,11 @@
       "folder": "ansible-longhorn",
       "status": "remaining",
       "description": "Distributed storage",
-      "owner": "admin",
-      "last_updated": "2026-07-20T20:37:53.128686+00:00"
+      "owner": "omar",
+      "last_updated": "2026-07-22T13:52:38.860230+00:00",
+      "last_job_id": "547fe50c",
+      "verified": false,
+      "verification_details": ""
     },
     {
       "name": "gitlab",
@@ -38,8 +41,8 @@
       "folder": "ansible-gitlab",
       "status": "remaining",
       "description": "GitLab CE + GitLab Runner",
-      "owner": "admin",
-      "last_updated": "2026-07-20T20:37:53.128690+00:00"
+      "owner": "omar",
+      "last_updated": "2026-07-22T13:52:38.860233+00:00"
     },
     {
       "name": "argocd",
@@ -47,8 +50,10 @@
       "folder": "ansible-argocd",
       "status": "remaining",
       "description": "Argo CD GitOps controller",
-      "owner": "admin",
-      "last_updated": "2026-07-20T20:37:53.128694+00:00"
+      "owner": "omar",
+      "last_updated": "2026-07-22T13:52:38.860235+00:00",
+      "last_job_id": "0395c20c",
+      "verified": false
     },
     {
       "name": "monitoring",
@@ -56,8 +61,8 @@
       "folder": "ansible-monitoring",
       "status": "remaining",
       "description": "Grafana + Prometheus",
-      "owner": "admin",
-      "last_updated": "2026-07-20T20:37:53.128699+00:00"
+      "owner": "omar",
+      "last_updated": "2026-07-22T13:52:38.860238+00:00"
     },
     {
       "name": "sonarqube",
@@ -65,8 +70,8 @@
       "folder": "ansible-sonarqube",
       "status": "remaining",
       "description": "SonarQube code quality stack",
-      "owner": "admin",
-      "last_updated": "2026-07-20T20:37:53.128702+00:00"
+      "owner": "omar",
+      "last_updated": "2026-07-22T13:52:38.860240+00:00"
     },
     {
       "name": "reset",
@@ -74,8 +79,8 @@
       "folder": "ansible-reset",
       "status": "remaining",
       "description": "Reset / cleanup of the entire platform",
-      "owner": "admin",
-      "last_updated": "2026-07-20T20:37:53.128706+00:00",
+      "owner": "omar",
+      "last_updated": "2026-07-22T13:52:38.860243+00:00",
       "last_job_id": "39dffdbf",
       "verified": false
     },
@@ -83,19 +88,23 @@
       "name": "bootstrap",
       "tab": "cluster",
       "folder": "ansible-bootstrap",
-      "status": "remaining",
+      "status": "deployed",
       "description": "Connectivity & system requirements check",
-      "owner": "chakster",
-      "last_updated": "2026-07-21T09:52:03.376543+00:00"
+      "owner": "saba",
+      "last_updated": "2026-07-23T09:41:49.414713+00:00",
+      "last_job_id": "a23dd833",
+      "verified": false
     },
     {
       "name": "kubernetes_cluster",
       "tab": "cluster",
       "folder": "ansible-k8s",
-      "status": "remaining",
+      "status": "failed",
       "description": "Kubernetes control plane + workers (includes OS prep)",
-      "owner": "chakster",
-      "last_updated": "2026-07-21T09:52:03.376556+00:00"
+      "owner": "saba",
+      "last_updated": "2026-07-23T09:55:37.202490+00:00",
+      "last_job_id": "1c34cfc0",
+      "verified": false
     },
     {
       "name": "longhorn",
@@ -103,8 +112,8 @@
       "folder": "ansible-longhorn",
       "status": "remaining",
       "description": "Distributed storage",
-      "owner": "chakster",
-      "last_updated": "2026-07-21T09:52:03.376559+00:00"
+      "owner": "saba",
+      "last_updated": "2026-07-23T09:41:36.272204+00:00"
     },
     {
       "name": "gitlab",
@@ -112,8 +121,8 @@
       "folder": "ansible-gitlab",
       "status": "remaining",
       "description": "GitLab CE + GitLab Runner",
-      "owner": "chakster",
-      "last_updated": "2026-07-21T09:52:03.376561+00:00"
+      "owner": "saba",
+      "last_updated": "2026-07-23T09:41:36.272207+00:00"
     },
     {
       "name": "argocd",
@@ -121,8 +130,8 @@
       "folder": "ansible-argocd",
       "status": "remaining",
       "description": "Argo CD GitOps controller",
-      "owner": "chakster",
-      "last_updated": "2026-07-21T09:52:03.376564+00:00"
+      "owner": "saba",
+      "last_updated": "2026-07-23T09:41:36.272209+00:00"
     },
     {
       "name": "monitoring",
@@ -130,8 +139,8 @@
       "folder": "ansible-monitoring",
       "status": "remaining",
       "description": "Grafana + Prometheus",
-      "owner": "chakster",
-      "last_updated": "2026-07-21T09:52:03.376566+00:00"
+      "owner": "saba",
+      "last_updated": "2026-07-23T09:41:36.272217+00:00"
     },
     {
       "name": "sonarqube",
@@ -139,8 +148,8 @@
       "folder": "ansible-sonarqube",
       "status": "remaining",
       "description": "SonarQube code quality stack",
-      "owner": "chakster",
-      "last_updated": "2026-07-21T09:52:03.376568+00:00"
+      "owner": "saba",
+      "last_updated": "2026-07-23T09:41:36.272219+00:00"
     },
     {
       "name": "reset",
@@ -148,9 +157,32 @@
       "folder": "ansible-reset",
       "status": "remaining",
       "description": "Reset / cleanup of the entire platform",
-      "owner": "chakster",
-      "last_updated": "2026-07-21T09:52:03.376570+00:00"
+      "owner": "saba",
+      "last_updated": "2026-07-23T09:41:36.272220+00:00"
     }
   ],
-  "projects": {}
+  "projects": {
+    "78fe1a4b": {
+      "id": "78fe1a4b",
+      "name": "sample-project",
+      "repo_url": "https://github.com/example/repo.git",
+      "branch": "main",
+      "gitlab_project_id": null,
+      "branch_protected": false,
+      "owner": "",
+      "created_at": "2026-07-21T10:42:26.337408+00:00",
+      "updated_at": "2026-07-21T10:42:26.337408+00:00"
+    },
+    "145df0fe": {
+      "id": "145df0fe",
+      "name": "another-project",
+      "repo_url": "https://gitlab.com/example/repo.git",
+      "branch": "main",
+      "gitlab_project_id": null,
+      "branch_protected": false,
+      "owner": "",
+      "created_at": "2026-07-21T10:42:26.344733+00:00",
+      "updated_at": "2026-07-21T10:42:26.344733+00:00"
+    }
+  }
 }

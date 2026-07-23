@@ -85,7 +85,6 @@ def get_cluster_config() -> dict:
     resp.raise_for_status()
     return resp.json()
 
-
 def save_cluster_config(payload: dict) -> dict:
     """POST /cluster/config"""
     resp = requests.post(_url("/cluster/config"), json=payload, timeout=10)
@@ -337,16 +336,24 @@ def get_component_ip(component_name: str) -> str:
     """Attempt to resolve the component's assigned worker IP from the inventory."""
     try:
         inv = get_inventory().get("parsed", {})
+        
+        # Determine dynamic fallback (control plane IP)
+        cp_hosts = inv.get("all", {}).get("children", {}).get("k8s_cluster", {}).get("children", {}).get("control_plane", {}).get("hosts", {})
+        fallback_ip = "<assigned-node-ip>"
+        if cp_hosts:
+            first_cp = list(cp_hosts.keys())[0]
+            fallback_ip = cp_hosts[first_cp].get("ansible_host", fallback_ip)
+
         hosts = inv.get("all", {}).get("children", {}).get(f"{component_name}_node", {}).get("hosts", {})
         if not hosts:
-            return "<assigned-node-ip>"
+            return fallback_ip
         target_node = list(hosts.keys())[0]
         
         workers = inv.get("all", {}).get("children", {}).get("k8s_cluster", {}).get("children", {}).get("workers", {}).get("hosts", {})
         ip = workers.get(target_node, {}).get("ansible_host")
         if ip:
             return ip
-        return "<assigned-node-ip>"
+        return fallback_ip
     except Exception:
         return "<assigned-node-ip>"
 
@@ -438,3 +445,12 @@ def get_gitlab_project_branches(gl_project_id: int) -> list:
     )
     resp.raise_for_status()
     return resp.json()
+
+def get_longhorn_volumes() -> dict:
+    """Fetch Longhorn volumes and their bound PVCs from the cluster."""
+    try:
+        resp = requests.get(_url("/cluster/longhorn-volumes"), timeout=40)
+        resp.raise_for_status()
+        return resp.json()
+    except Exception as e:
+        return {"volumes": [], "error": str(e)}

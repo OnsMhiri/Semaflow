@@ -12,10 +12,7 @@ from components import page_header, status_badge, console_logs, small_spacer, la
 from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_component_ip, get_gitlab_credentials
 
 
-def _status_banner(comp):
-    status = comp["status"]
-    job_id = comp.get("last_job_id") or "—"
-    updated = comp.get("last_updated") or "—"
+def _status_banner(status):
 
     if status == "deployed":
         st.markdown(
@@ -115,6 +112,12 @@ def render_gitlab():
 
     status = comp["status"]
     job_id = comp.get("last_job_id")
+    session_job_id = st.session_state.get("gitlab_job_id")
+    deploy_attempted = st.session_state.get("gitlab_deploy_attempted", False)
+
+    # Hide stale failed state unless this session triggered deployment.
+    if status == "failed" and not (session_job_id or deploy_attempted):
+        status = "remaining"
 
     # ── prerequisite notice ───────────────────────────────────────────────────
     k8s_deployed = False
@@ -128,36 +131,46 @@ def render_gitlab():
     except Exception:
         pass
 
-    # ── action bar ────────────────────────────────────────────────────────────
+    # ── action bar & deployment flow ──────────────────────────────────────────
+    is_deploying = st.session_state.get("deploying_gitlab", False)
+    
     _, c3 = st.columns([3, 1])
     with c3:
-        if status not in ("deployed", "running"):
+        if status not in ("deployed", "running") and not is_deploying:
             if st.button("Deploy GitLab", type="primary", use_container_width=True):
-                try:
-                    job = deploy_component("gitlab")
-                    st.session_state["gitlab_job_id"] = job["id"]
-                    st.rerun()
-                except _requests.HTTPError as e:
-                    st.error(str(e))
-        else:
+                st.session_state.deploying_gitlab = True
+                st.rerun()
+        elif status in ("deployed", "running"):
             st.markdown(status_badge(status.title()), unsafe_allow_html=True)
 
-    _status_banner(comp)
+    _status_banner(status)
 
-    # ── Node Selector (before deployment) ─────────────────────────────────────
-    if status == "remaining" and k8s_deployed:
-        small_spacer()
-        st.markdown("---")
-        selected_node = render_node_selector("gitlab", "Select Deployment Target Node")
-        if selected_node:
-            st.session_state.gitlab_target_node = selected_node
-
-            # Update inventory with node assignment
-            try:
-                assign_deployment_node("gitlab", selected_node)
-                st.success(f"Deployment target set to: **{selected_node}**")
-            except Exception as e:
-                st.error(f"Failed to assign node: {str(e)}")
+    if is_deploying:
+        st.markdown("### Deploy GitLab")
+        if not k8s_deployed:
+            st.warning("Cannot deploy GitLab. Kubernetes cluster is not ready.", icon="⚠️")
+            if st.button("Cancel", key="cancel_gl"):
+                st.session_state.deploying_gitlab = False
+                st.rerun()
+        else:
+            selected_node = render_node_selector("gitlab_deploy", "Select Target Node")
+            
+            c1, c2 = st.columns([1, 1])
+            with c1:
+                if st.button("Cancel", use_container_width=True):
+                    st.session_state.deploying_gitlab = False
+                    st.rerun()
+            with c2:
+                if st.button("Confirm Deployment", type="primary", use_container_width=True, disabled=not selected_node):
+                    try:
+                        assign_deployment_node("gitlab", selected_node)
+                        job = deploy_component("gitlab")
+                        st.session_state["gitlab_job_id"] = job["id"]
+                        st.session_state["gitlab_deploy_attempted"] = True
+                        st.session_state["deploying_gitlab"] = False
+                        st.rerun()
+                    except _requests.HTTPError as e:
+                        st.error(str(e))
         small_spacer()
 
     # ── component access (if deployed) ────────────────────────────────────────
@@ -165,7 +178,9 @@ def render_gitlab():
         _render_access_section()
 
     # ── live logs ─────────────────────────────────────────────────────────────
-    active_job = st.session_state.get("gitlab_job_id") or job_id
+    active_job = st.session_state.get("gitlab_job_id")
+    if not active_job and (status == "running" or deploy_attempted):
+        active_job = job_id
     if active_job:
         st.markdown("**Deployment Logs**")
         try:

@@ -23,6 +23,33 @@
   roles:
     - workers
 
+- name: Wait for all nodes to be Ready before installing Metrics Server
+  hosts: control_plane
+  become: yes
+  tasks:
+    - name: Wait for all nodes to reach Ready condition
+      command: >
+        kubectl wait --for=condition=Ready nodes --all
+        --timeout=300s
+      environment:
+        KUBECONFIG: "/etc/kubernetes/admin.conf"
+      register: wait_all_nodes
+      changed_when: false
+      retries: 20
+      delay: 10
+      until: wait_all_nodes is success
+
+    - name: Display all nodes status
+      command: kubectl get nodes -o wide
+      environment:
+        KUBECONFIG: "/etc/kubernetes/admin.conf"
+      register: all_nodes_status
+      changed_when: false
+
+    - name: Show node status
+      debug:
+        var: all_nodes_status.stdout_lines
+
 - name: Install Metrics Server
   hosts: control_plane
   become: yes

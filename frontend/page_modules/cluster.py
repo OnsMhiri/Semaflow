@@ -5,7 +5,7 @@ Kubernetes cluster page.
 
 Flow:
   1. Inventory pre-loaded from hosts.yml via GET /inventory.
-  2. "Start Deployment" → POST /cluster/create (bootstrap → k8s).
+    2. "Start Deployment" → POST /cluster/create (k8s).
   3. Live log polling every 3 s while running.
   4. After success → verification card (containerd + calico) + nodes table.
 """
@@ -33,7 +33,7 @@ from utils.api_client import (
 # ── constants ─────────────────────────────────────────────────────────────────
 
 _STEP_ICONS = {"queued": "○", "running": "●", "success": "●", "failed": "●"}
-_STEP_LABELS = {"bootstrap": "Bootstrap", "k8s": "Kubernetes"}
+_STEP_LABELS = {"k8s": "Kubernetes"}
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -61,6 +61,8 @@ def _poll_workflow(workflow_id):
         return None, [f"[error] {exc}"]
     lines = []
     for job in wf.get("jobs", []):
+        if job.get("component") == "bootstrap":
+            continue
         lines.append(f"── {_STEP_LABELS.get(job.get('component',''), job.get('component',''))} ──────────────────")
         try:
             lines.extend(get_job_logs(job["id"], offset=0).get("lines", []))
@@ -276,6 +278,7 @@ def render_cluster():
     workflow_id = st.session_state.get("cluster_workflow_id")
     wf_status   = st.session_state.get("cluster_wf_status", "idle")
     inv_ready   = bool(st.session_state.get("cluster_cp_ip"))
+    deploy_attempted = st.session_state.get("cluster_deploy_attempted", False)
 
     # ── sync wf_status from backend state (survives page refresh) ────────────
     try:
@@ -303,7 +306,7 @@ def render_cluster():
         if backend_status == "deployed" and wf_status not in ("running",):
             wf_status = "success"
             st.session_state.cluster_wf_status = "success"
-        elif backend_status == "failed" and wf_status == "idle":
+        elif backend_status == "failed" and (workflow_id or deploy_attempted):
             wf_status = "failed"
             st.session_state.cluster_wf_status = "failed"
         elif backend_status == "running" and workflow_id:
@@ -312,6 +315,11 @@ def render_cluster():
             st.session_state.cluster_wf_status = "running"
     except Exception:
         pass
+
+    # Avoid showing stale error state on fresh page/account loads with no deployment attempt.
+    if not workflow_id and not deploy_attempted and wf_status == "failed":
+        wf_status = "idle"
+        st.session_state.cluster_wf_status = "idle"
 
     if not inv_ready:
         st.warning("No inventory found. Go to **Bootstrap** first to enter your VM IPs.", icon="⚠️")
@@ -428,7 +436,7 @@ def render_cluster():
                     unsafe_allow_html=True,
                 )
                 job_map = {j["component"]: j for j in wf.get("jobs", [])}
-                for step in wf.get("components", ["bootstrap", "k8s"]):
+                for step in [s for s in wf.get("components", ["k8s"]) if s != "bootstrap"]:
                     job   = job_map.get(step)
                     s     = job["status"] if job else "queued"
                     icon  = _STEP_ICONS.get(s, "⏳")
@@ -465,9 +473,10 @@ def render_cluster():
             disabled=(already_done or not inv_ready),
         ):
             try:
-                wf_data = create_cluster(["bootstrap", "k8s"])  # Removed preflight
+                wf_data = create_cluster(["k8s"])
                 st.session_state.cluster_workflow_id = wf_data["id"]
                 st.session_state.cluster_wf_status   = "running"
+                st.session_state.cluster_deploy_attempted = True
                 st.session_state.cluster_log_lines   = []
                 st.rerun()
             except _requests.HTTPError as exc:
@@ -478,7 +487,7 @@ def render_cluster():
         if already_done:
             if st.button("Re-deploy", use_container_width=True, type="secondary"):
                 for k in ("cluster_wf_status", "cluster_workflow_id", "cluster_log_lines",
-                          "cluster_verify_result", "cluster_nodes_data"):
+                          "cluster_verify_result", "cluster_nodes_data", "cluster_deploy_attempted"):
                     st.session_state.pop(k, None)
                 st.rerun()
 
@@ -492,12 +501,12 @@ def render_cluster():
             )
             wf, log_lines = _poll_workflow(workflow_id)
             existing = st.session_state.get("cluster_log_lines", [])
-            if len(log_lines) > len(existing):
+            if log_lines != existing:
                 st.session_state.cluster_log_lines = log_lines
 
             console_logs(
                 [(str(i), "INFO", l) for i, l in enumerate(st.session_state.cluster_log_lines)],
-                max_height=400,
+                max_height=760,
                 title="",
             )
             if wf and wf.get("status") == "running":

@@ -12,9 +12,7 @@ from components import page_header, status_badge, console_logs, small_spacer, la
 from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health
 
 
-def _status_banner(comp):
-    status = comp["status"]
-    job_id = comp.get("last_job_id") or "—"
+def _status_banner(status):
     if status == "deployed":
         st.markdown(
             "<div style='background:#E7F9F0;border:1px solid #12B76A;border-radius:10px;"
@@ -46,6 +44,12 @@ def render_monitoring():
 
     status = comp["status"]
     job_id = comp.get("last_job_id")
+    session_job_id = st.session_state.get("monitoring_job_id")
+    deploy_attempted = st.session_state.get("monitoring_deploy_attempted", False)
+
+    # Hide stale failed state unless this session triggered deployment.
+    if status == "failed" and not (session_job_id or deploy_attempted):
+        status = "remaining"
 
     # ── prerequisite notices & gating ─────────────────────────────────────────
     gates = get_gate_status()
@@ -63,21 +67,18 @@ def render_monitoring():
                 st.rerun()
         small_spacer()
 
-    # ── action bar ─────────────────────────────────────────────────────────────
+    is_deploying = st.session_state.get("deploying_monitoring", False)
+    
     _, c4 = st.columns([4, 1])
     with c4:
-        if status not in ("deployed", "running"):
+        if status not in ("deployed", "running") and not is_deploying:
             if st.button("Deploy Stack", type="primary", use_container_width=True, disabled=not is_unlocked):
-                try:
-                    job = deploy_component("monitoring")
-                    st.session_state["monitoring_job_id"] = job["id"]
-                    st.rerun()
-                except _requests.HTTPError as e:
-                    st.error(str(e))
-        else:
+                st.session_state.deploying_monitoring = True
+                st.rerun()
+        elif status in ("deployed", "running"):
             st.markdown(status_badge(status.title()), unsafe_allow_html=True)
 
-    _status_banner(comp)
+    _status_banner(status)
 
     # ── Verify Button ─────────────────────────────────────────────────────────
     if status == "deployed":
@@ -103,13 +104,33 @@ def render_monitoring():
             else:
                 st.error(f"❌ Health check failed: {verify_res.get('error', 'Unknown error')}")
     
-    # ── Node Selector (before deployment) ─────────────────────────────────────
-    if status == "remaining" and is_unlocked:
-        small_spacer()
-        st.markdown("---")
-        selected_node = render_node_selector("monitoring", "Select Deployment Target Node")
-        if selected_node:
-            st.session_state.monitoring_target_node = selected_node
+    # ── Node Selector (after clicking deploy) ─────────────────────────────────
+    if is_deploying:
+        st.markdown("### Deploy Monitoring")
+        if not is_unlocked:
+            st.warning("Cannot deploy Monitoring. Prerequisites not met.", icon="⚠️")
+            if st.button("Cancel", key="cancel_mon"):
+                st.session_state.deploying_monitoring = False
+                st.rerun()
+        else:
+            selected_node = render_node_selector("monitoring_deploy", "Select Target Node")
+            
+            c1, c2 = st.columns([1, 1])
+            with c1:
+                if st.button("Cancel", use_container_width=True):
+                    st.session_state.deploying_monitoring = False
+                    st.rerun()
+            with c2:
+                if st.button("Confirm Deployment", type="primary", use_container_width=True, disabled=not selected_node):
+                    try:
+                        assign_deployment_node("monitoring", selected_node)
+                        job = deploy_component("monitoring")
+                        st.session_state["monitoring_job_id"] = job["id"]
+                        st.session_state["monitoring_deploy_attempted"] = True
+                        st.session_state["deploying_monitoring"] = False
+                        st.rerun()
+                    except _requests.HTTPError as e:
+                        st.error(str(e))
         small_spacer()
 
     # ── component access (if deployed) ────────────────────────────────────────
@@ -117,24 +138,18 @@ def render_monitoring():
         st.markdown("### Access Monitoring")
         
         c1, c2 = st.columns(2)
+        ip = get_component_ip("monitoring")
+            
         with c1:
-            st.markdown(
-                "<div style='background:#F8F9FA;padding:1rem;border-radius:8px;border:1px solid #E9ECEF;text-align:center;margin-bottom:2rem;'>"
-                "<b>📈 Grafana</b><br>"
-                "<code>kubectl port-forward svc/grafana 3000:80</code><br><br>"
-                "Default login: <b>admin</b> / <b>admin</b>"
-                "</div>", unsafe_allow_html=True
-            )
+            st.link_button("📈 Open Grafana UI", f"http://{ip}:30030", type="primary", use_container_width=True)
+            st.markdown("<p style='text-align:center; font-size:0.9em; color:#6C757D;'>Default login: <b>admin</b> / <b>admin</b></p>", unsafe_allow_html=True)
         with c2:
-            st.markdown(
-                "<div style='background:#F8F9FA;padding:1rem;border-radius:8px;border:1px solid #E9ECEF;text-align:center;margin-bottom:2rem;'>"
-                "<b>🔥 Prometheus</b><br>"
-                "<code>kubectl port-forward svc/prometheus-server 9090:80</code>"
-                "</div>", unsafe_allow_html=True
-            )
+            st.link_button("🔥 Open Prometheus UI", f"http://{ip}:30091", type="primary", use_container_width=True)
 
     # ── live logs ──────────────────────────────────────────────────────────────
-    active_job = st.session_state.get("monitoring_job_id") or job_id
+    active_job = st.session_state.get("monitoring_job_id")
+    if not active_job and (status == "running" or deploy_attempted):
+        active_job = job_id
     if active_job:
         st.markdown("**Deployment Logs**")
         try:

@@ -1,5 +1,11 @@
 ---
 # Prepare each worker node's extra block device for Longhorn
+#
+# Automatically detects the second (non-root) block device.
+# Works with both:
+#   - Vagrant / VirtualBox → /dev/sdb
+#   - CloudStack / KVM     → /dev/vdb
+#   - Other hypervisors    → whatever the second disk is named
 
 - name: Show block devices (diagnostic)
   command: lsblk
@@ -10,6 +16,44 @@
   debug:
     var: lsblk_out.stdout_lines
 
+- name: Detect the Longhorn disk device (first non-root disk)
+  shell: |
+    set -e
+    # Find the root device (e.g. sda1, vda1) then derive the parent disk (sda, vda)
+    ROOT_DEV=$(findmnt -n -o SOURCE / | sed 's/[0-9]*$//')
+    ROOT_DISK=$(basename "$ROOT_DEV" | sed 's/[0-9]*$//')
+    # Find the first disk that is NOT the root disk (ignoring loop and ram devices)
+    DEVICE=$(lsblk -dn -o NAME,TYPE | awk -v root="$ROOT_DISK" '$2 == "disk" && $1 != root && $1 !~ /^(loop|ram)/ {print $1; exit}')
+    if [ -z "$DEVICE" ]; then
+      echo "ERROR: no additional disk found (root is $ROOT_DISK)" >&2
+      exit 1
+    fi
+    echo "/dev/$DEVICE"
+  args:
+    executable: /bin/bash
+  register: longhorn_disk_detect
+  changed_when: false
+
+- name: Set detected disk device as fact
+  set_fact:
+    longhorn_disk_device: "{{ longhorn_disk_detect.stdout }}"
+
+- name: Display detected Longhorn disk device
+  debug:
+    msg: "Using disk device: {{ longhorn_disk_device }}"
+
+- name: Check if open-iscsi is already installed
+  command: dpkg-query -W -f='${Status}' open-iscsi 2>/dev/null
+  register: iscsi_installed
+  changed_when: false
+  failed_when: false
+
+- name: Check if nfs-common is already installed
+  command: dpkg-query -W -f='${Status}' nfs-common 2>/dev/null
+  register: nfs_installed
+  changed_when: false
+  failed_when: false
+
 - name: Install open-iscsi and nfs-common
   apt:
     name:
@@ -17,12 +61,20 @@
       - nfs-common
     state: present
     update_cache: yes
+  when: iscsi_installed.rc != 0 or nfs_installed.rc != 0
+
+- name: Check if iscsid service is running
+  command: systemctl is-active iscsid
+  register: iscsid_active
+  changed_when: false
+  failed_when: false
 
 - name: Enable and start iscsid service
   systemd:
     name: iscsid
     enabled: yes
     state: started
+  when: iscsid_active.stdout != "active"
 
 - name: Check current filesystem on the Longhorn disk
   command: "blkid -o value -s TYPE {{ longhorn_disk_device }}"
@@ -30,11 +82,34 @@
   changed_when: false
   failed_when: false
 
-- name: Format the Longhorn disk with {{ longhorn_fs_type }} (only if not already formatted)
+- name: Check if disk is currently mounted
+  command: "grep '{{ longhorn_disk_device }}' /proc/mounts || true"
+  register: disk_mounted
+  changed_when: false
+  failed_when: false
+
+- name: Unmount the disk if it is currently mounted
+  mount:
+    path: "{{ longhorn_mount_dir }}"
+    state: unmounted
+  when: disk_mounted.stdout != ""
+
+- name: Remove fstab entry for the disk if present
+  replace:
+    path: /etc/fstab
+    regexp: '^{{ longhorn_disk_device }}\s.*$'
+    replace: ''
+  when: disk_mounted.stdout != ""
+
+- name: Wipe any existing filesystem/partition signatures from the disk
+  command: "wipefs -a {{ longhorn_disk_device }}"
+  when: longhorn_disk_fs.stdout | trim != ""
+  changed_when: false
+
+- name: Format the Longhorn disk with ext4
   filesystem:
-    fstype: "{{ longhorn_fs_type }}"
+    fstype: ext4
     dev: "{{ longhorn_disk_device }}"
-  when: longhorn_disk_fs.stdout | trim == ""
 
 - name: Create Longhorn mount directory
   file:
@@ -46,7 +121,7 @@
   mount:
     path: "{{ longhorn_mount_dir }}"
     src: "{{ longhorn_disk_device }}"
-    fstype: "{{ longhorn_fs_type }}"
+    fstype: ext4
     opts: defaults
     state: mounted
 

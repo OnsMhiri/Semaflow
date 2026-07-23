@@ -191,6 +191,8 @@ def render_settings():
             "cluster_verify_result", "cluster_nodes_data", "cluster_inv_loaded",
             "gitlab_job_id", "longhorn_job_id", "argocd_job_id", 
             "monitoring_job_id", "sonarqube_job_id",
+            "cluster_deploy_attempted", "gitlab_deploy_attempted", "longhorn_deploy_attempted",
+            "argocd_deploy_attempted", "monitoring_deploy_attempted", "sonarqube_deploy_attempted",
         ]
         for k in keys_to_clear:
             st.session_state.pop(k, None)

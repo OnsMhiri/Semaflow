@@ -1,6 +1,6 @@
 ---
 # Longhorn deployment variables
-longhorn_disk_device: /dev/vdb
+longhorn_disk_device: /dev/sdb  # auto-detected at runtime; fallback if detection fails
 longhorn_fs_type: ext4
 longhorn_mount_dir: /var/lib/longhorn
 longhorn_namespace: longhorn-system

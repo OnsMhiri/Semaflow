@@ -1,23 +1,38 @@
 ---
 # Install and configure containerd as the CRI runtime
 
+- name: Check if containerd is already installed
+  command: containerd --version
+  register: containerd_installed
+  changed_when: false
+  failed_when: false
+
 - name: Download containerd archive
   get_url:
     url: "https://github.com/containerd/containerd/releases/download/v{{ containerd_version }}/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
     dest: "/tmp/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
     mode: "0644"
+  when: containerd_installed.rc != 0
 
 - name: Extract containerd to /usr/local
   unarchive:
     src: "/tmp/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
     dest: /usr/local
     remote_src: yes
+  when: containerd_installed.rc != 0
+
+- name: Check if runc is already installed
+  command: runc --version
+  register: runc_installed
+  changed_when: false
+  failed_when: false
 
 - name: Download runc
   get_url:
     url: "https://github.com/opencontainers/runc/releases/download/v{{ runc_version }}/runc.amd64"
     dest: "/tmp/runc.amd64"
     mode: "0755"
+  when: runc_installed.rc != 0
 
 - name: Install runc
   copy:
@@ -25,6 +40,7 @@
     dest: /usr/local/sbin/runc
     mode: "0755"
     remote_src: yes
+  when: runc_installed.rc != 0
 
 - name: Clean up temporary archives
   file:
@@ -33,6 +49,7 @@
   loop:
     - "/tmp/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
     - "/tmp/runc.amd64"
+  when: containerd_installed.rc != 0 or runc_installed.rc != 0
 
 - name: Create containerd config directory
   file:
@@ -45,12 +62,18 @@
   register: containerd_default_config
   changed_when: false
 
+- name: Stat containerd config to determine if it needs updates
+  stat:
+    path: /etc/containerd/config.toml
+  register: containerd_config_stat
+
 - name: Write containerd config
   copy:
     content: "{{ containerd_default_config.stdout }}"
     dest: /etc/containerd/config.toml
     mode: "0644"
   notify: Restart containerd
+  when: not containerd_config_stat.stat.exists
 
 - name: Enable SystemdCgroup in containerd config
   replace:
@@ -94,6 +117,11 @@
   notify: Restart containerd
 
 
+- name: Check if containerd systemd service exists
+  stat:
+    path: /etc/systemd/system/containerd.service
+  register: containerd_service_exists
+
 - name: Install containerd systemd service
   get_url:
     url: https://raw.githubusercontent.com/containerd/containerd/main/containerd.service
@@ -102,6 +130,7 @@
   notify:
     - Reload systemd
     - Restart containerd
+  when: not containerd_service_exists.stat.exists
 
 - name: Start and enable containerd
   systemd:
@@ -109,25 +138,34 @@
     state: started
     enabled: yes
 
+- name: Check if CNI plugins are already installed
+  stat:
+    path: /opt/cni/bin/bridge
+  register: cni_installed
+
 - name: Download CNI plugins
   get_url:
     url: "https://github.com/containernetworking/plugins/releases/download/v{{ cni_plugins_version }}/cni-plugins-linux-amd64-v{{ cni_plugins_version }}.tgz"
     dest: "/tmp/cni-plugins-amd64-v{{ cni_plugins_version }}.tgz"
     mode: "0644"
+  when: not cni_installed.stat.exists
 
 - name: Create CNI plugins directory
   file:
     path: /opt/cni/bin
     state: directory
     mode: "0755"
+  when: not cni_installed.stat.exists
 
 - name: Extract CNI plugins
   unarchive:
     src: "/tmp/cni-plugins-amd64-v{{ cni_plugins_version }}.tgz"
     dest: /opt/cni/bin
     remote_src: yes
+  when: not cni_installed.stat.exists
 
 - name: Clean up CNI archive
   file:
     path: "/tmp/cni-plugins-amd64-v{{ cni_plugins_version }}.tgz"
     state: absent
+  when: not cni_installed.stat.exists

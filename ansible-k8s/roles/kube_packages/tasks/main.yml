@@ -1,32 +1,47 @@
 ---
 # Install kubelet, kubeadm, kubectl from official Kubernetes repo
 
+- name: Check if Kubernetes packages are already installed
+  command: kubeadm version
+  register: kubeadm_installed
+  changed_when: false
+  failed_when: false
+
 - name: Create apt keyrings directory
   file:
     path: /etc/apt/keyrings
     state: directory
     mode: "0755"
+  when: kubeadm_installed.rc != 0
 
 - name: Download Kubernetes GPG key
   get_url:
     url: "https://pkgs.k8s.io/core:/stable:/{{ kubernetes_series }}/deb/Release.key"
     dest: /tmp/kubernetes-release.key
     mode: "0644"
+  when: kubeadm_installed.rc != 0
 
 - name: Dearmor and install the GPG key
   shell: "gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg < /tmp/kubernetes-release.key"
   args:
     creates: /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+  when: kubeadm_installed.rc != 0
 
 - name: Add Kubernetes apt repository
   copy:
     dest: /etc/apt/sources.list.d/kubernetes.list
     content: "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/{{ kubernetes_series }}/deb/ /\n"
     mode: "0644"
+  when: kubeadm_installed.rc != 0
+
+- name: Wait for dpkg lock to be released
+  shell: while fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done
+  when: kubeadm_installed.rc != 0
 
 - name: Update apt cache
   apt:
     update_cache: yes
+  when: kubeadm_installed.rc != 0
 
 - name: Install kubelet, kubeadm, kubectl
   apt:
@@ -35,6 +50,11 @@
       - kubeadm
       - kubectl
     state: present
+  retries: 3
+  delay: 10
+  register: kube_install
+  until: kube_install is success
+  when: kubeadm_installed.rc != 0
 
 - name: Hold Kubernetes packages
   dpkg_selections:
@@ -44,6 +64,7 @@
     - kubelet
     - kubeadm
     - kubectl
+  when: kubeadm_installed.rc != 0
 
 - name: Start and enable kubelet
   systemd:

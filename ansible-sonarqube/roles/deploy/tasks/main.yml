@@ -1,24 +1,48 @@
 ---
+- name: Check if Helm is installed
+  command: helm version --short
+  register: helm_check
+  changed_when: false
+  failed_when: false
+
+- name: Fail if Helm is not installed
+  fail:
+    msg: "Helm is not installed on this node. Please install Helm first (run ansible-k8s playbook)."
+  when: helm_check.rc != 0
+
+- name: Check if SonarQube is already deployed
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl get namespace {{ sonarqube_namespace }} --no-headers -o name
+  register: sonarqube_ns_check
+  changed_when: false
+  failed_when: false
+
 - name: Add SonarQube Helm repository
   command: helm repo add {{ sonarqube_helm_repo_name }} {{ sonarqube_helm_repo_url }}
   register: helm_repo_add
   changed_when: "'has been added' in helm_repo_add.stdout"
   failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+  when: sonarqube_ns_check.stdout == ""
 
 - name: Update Helm repositories
   command: helm repo update
+  when: sonarqube_ns_check.stdout == ""
 
 - name: Create sonarqube namespace
   command: kubectl create namespace {{ sonarqube_namespace }}
   register: ns_create
   changed_when: ns_create.rc == 0
   failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+  when: sonarqube_ns_check.stdout == ""
 
 - name: Copy SonarQube Helm values file
   template:
     src: sonarqube-values.yaml.j2
     dest: /tmp/sonarqube-values.yaml
     mode: "0644"
+  when: sonarqube_ns_check.stdout == ""
 
 - name: Install SonarQube via Helm
   command: >
@@ -28,18 +52,38 @@
     --namespace {{ sonarqube_namespace }}
   register: helm_install
   changed_when: "'STATUS: deployed' in helm_install.stdout"
+  when: sonarqube_ns_check.stdout == ""
 
-- name: Wait for SonarQube pod to be running
+- name: Wait for all SonarQube pods to be Running
   command: >
     kubectl get pods -n {{ sonarqube_namespace }}
-    -l app=sonarqube
-    -o jsonpath='{.items[0].status.phase}'
-  register: sonarqube_pod_status
-  retries: 30
+    --no-headers
+    -o custom-columns='NAME:.metadata.name,STATUS:.status.phase'
+  register: sonarqube_pods_status
+  retries: 60
   delay: 10
-  until: sonarqube_pod_status.stdout == "Running"
+  until: >
+    (sonarqube_pods_status.stdout_lines | length > 0)
+    and (sonarqube_pods_status.stdout_lines | select('search', 'Running') | list | length == (sonarqube_pods_status.stdout_lines | length))
+    and (sonarqube_pods_status.stdout_lines | select('search', 'Pending') | list | length == 0)
+    and (sonarqube_pods_status.stdout_lines | select('search', 'CrashLoopBackOff') | list | length == 0)
+    and (sonarqube_pods_status.stdout_lines | select('search', 'Error') | list | length == 0)
+    and (sonarqube_pods_status.stdout_lines | select('search', 'Init:') | list | length == 0)
+    and (sonarqube_pods_status.stdout_lines | select('search', 'Terminating') | list | length == 0)
+    and (sonarqube_pods_status.stdout_lines | select('search', 'ImagePullBackOff') | list | length == 0)
+    and (sonarqube_pods_status.stdout_lines | select('search', 'ErrImagePull') | list | length == 0)
   changed_when: false
-  ignore_errors: yes
+
+- name: Assert all SonarQube pods are Running
+  command: >
+    kubectl -n {{ sonarqube_namespace }} get pods
+    -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.phase}{"\t"}{.status.containerStatuses[*].ready}{"\n"}{end}'
+  register: sonarqube_final_pods
+  changed_when: false
+
+- name: Display SonarQube pod status
+  debug:
+    var: sonarqube_final_pods.stdout_lines
 
 - name: Get SonarQube pods
   command: kubectl -n {{ sonarqube_namespace }} get pod -o wide
@@ -59,13 +103,25 @@
   debug:
     var: sonarqube_svc.stdout_lines
 
+- name: Get SonarQube target node IP
+  set_fact:
+    sonarqube_node_ip: >-
+      {%- set ns = groups['sonarqube_node'] | default([]) -%}
+      {%- if ns | length > 0 -%}
+        {{ hostvars[ns[0]]['ansible_host'] | default('localhost') }}
+      {%- elif groups['workers'] | default([]) | length > 0 -%}
+        {{ hostvars[groups['workers'][0]]['ansible_host'] | default('localhost') }}
+      {%- else -%}
+        {{ hostvars[groups['control_plane'][0]]['ansible_host'] | default('localhost') }}
+      {%- endif -%}
+
 - name: Display SonarQube access info
   debug:
     msg:
       - "============================================"
       - "SonarQube is deployed!"
       - "============================================"
-      - "URL:      http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ sonarqube_nodeport }}"
+      - "URL:      http://{{ sonarqube_node_ip }}:{{ sonarqube_nodeport }}"
       - "Username: admin"
       - "Password: admin (change on first login)"
       - "============================================"

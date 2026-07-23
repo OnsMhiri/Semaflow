@@ -35,7 +35,10 @@ class HealthService:
             raise ValueError("Inventory not configured or invalid")
 
     def _ssh(self, cmd: str, timeout: int = 30) -> tuple[int, str]:
-        """Run a command on the control plane via SSH."""
+        """Run a command on the control plane via SSH.
+        Returns (returncode, output). On success only stdout is returned;
+        on failure both stdout and stderr are returned for debugging.
+        """
         try:
             cp_ip, ssh_user, ssh_key = self._get_ssh_params()
         except ValueError as e:
@@ -49,14 +52,34 @@ class HealthService:
              f"{ssh_user}@{cp_ip}", cmd],
             capture_output=True, text=True, timeout=timeout,
         )
+        if r.returncode == 0:
+            return 0, r.stdout.strip()
         return r.returncode, (r.stdout + r.stderr).strip()
 
+    def _kubectl_cmd(self) -> str:
+        """Return the kubectl command prefix with --kubeconfig flag.
+        Using --kubeconfig flag instead of KUBECONFIG env var because:
+        - sudo strips environment variables
+        - --kubeconfig is passed as a CLI argument and works through sudo
+        """
+        _, ssh_user, _ = self._get_ssh_params()
+        kubeconfig = self._remote_kubeconfig_path()
+        if ssh_user == "root":
+            return f"kubectl --kubeconfig={kubeconfig}"
+        else:
+            return f"sudo kubectl --kubeconfig={kubeconfig}"
+
     def _remote_kubeconfig_path(self) -> str:
-        """Return the kubeconfig path for the SSH user on the control plane."""
+        """Return the kubeconfig path for the SSH user on the control plane.
+        For non-root users we must use /etc/kubernetes/admin.conf via sudo env
+        because:
+        1. The vagrant user doesn't have a ~/.kube/config
+        2. sudo strips the KUBECONFIG env var, so we pass it with 'sudo env KUBECONFIG=...'
+        """
         _, ssh_user, _ = self._get_ssh_params()
         if ssh_user == "root":
             return "/root/.kube/config"
-        return f"/home/{ssh_user}/.kube/config"
+        return "/etc/kubernetes/admin.conf"
 
     def check_k8s_health(self) -> Dict[str, Any]:
         """
@@ -66,6 +89,9 @@ class HealthService:
         briefly while the cluster is transitioning from partially ready to
         fully ready.
         """
+        import logging
+        logger = logging.getLogger(__name__)
+
         deadline = time.monotonic() + 12
         last_result: Dict[str, Any] = {
             "verified": False,
@@ -79,16 +105,18 @@ class HealthService:
             "details": "",
         }
 
+        kubectl = self._kubectl_cmd()
+
         while True:
-            kubeconfig_path = self._remote_kubeconfig_path()
-            rc, out = self._ssh(f"KUBECONFIG={kubeconfig_path} kubectl get nodes -o json")
+            rc, out = self._ssh(f"{kubectl} get nodes -o json")
+            logger.warning("k8s health SSH rc=%d out=%s", rc, out[:500])
             if rc != 0:
                 return {"verified": False, "error": "Failed to get nodes", "details": out}
             else:
                 try:
                     nodes_json = json.loads(out)
                 except Exception:
-                    return {"verified": False, "error": "Invalid JSON from kubectl", "details": out[:200]}
+                    return {"verified": False, "error": f"Invalid JSON from kubectl: {out[:300]}", "details": out[:200]}
                 else:
                     items = nodes_json.get("items", [])
                     if not items:
@@ -113,7 +141,7 @@ class HealthService:
                         top_out = ""
 
                         if all_ready:
-                            rc_top, top_out = self._ssh(f"KUBECONFIG={kubeconfig_path} kubectl top nodes --no-headers")
+                            rc_top, top_out = self._ssh(f"{kubectl} top nodes --no-headers")
                             metrics_available = rc_top == 0 and "CPU(cores)" not in top_out and len(top_out.strip()) > 0
 
                         verified = all_ready and metrics_available
@@ -148,14 +176,15 @@ class HealthService:
         """
         Verify longhorn pods are Running and storage class exists.
         """
-        rc, out = self._ssh(f"KUBECONFIG={self._remote_kubeconfig_path()} kubectl get pods -n longhorn-system --field-selector=status.phase!=Running -o name")
+        kubectl = self._kubectl_cmd()
+        rc, out = self._ssh(f"{kubectl} get pods -n longhorn-system --field-selector=status.phase!=Running -o name")
         if rc != 0:
              return {"verified": False, "error": "Failed to check pods", "details": out}
         
         # If output is not empty, some pods are not running
         pods_running = len(out.strip()) == 0
         
-        rc, out = self._ssh(f"KUBECONFIG={self._remote_kubeconfig_path()} kubectl get sc longhorn")
+        rc, out = self._ssh(f"{kubectl} get sc longhorn")
         storage_class = rc == 0
         
         verified = pods_running and storage_class
@@ -178,13 +207,14 @@ class HealthService:
         """
         Verify ArgoCD server pod is running and service exists.
         """
-        rc, out = self._ssh(f"KUBECONFIG={self._remote_kubeconfig_path()} kubectl get pods -n argocd -l app.kubernetes.io/name=argocd-server --field-selector=status.phase=Running -o name")
+        kubectl = self._kubectl_cmd()
+        rc, out = self._ssh(f"{kubectl} get pods -n argocd -l app.kubernetes.io/name=argocd-server --field-selector=status.phase=Running -o name")
         if rc != 0:
              return {"verified": False, "error": "Failed to check pods", "details": out}
              
         pods_running = len(out.strip()) > 0
         
-        rc, out = self._ssh(f"KUBECONFIG={self._remote_kubeconfig_path()} kubectl get svc argocd-server -n argocd")
+        rc, out = self._ssh(f"{kubectl} get svc argocd-server -n argocd")
         server_reachable = rc == 0
         
         verified = pods_running and server_reachable
@@ -207,13 +237,14 @@ class HealthService:
         """
         Verify SonarQube pod is running and service exists.
         """
-        rc, out = self._ssh(f"KUBECONFIG={self._remote_kubeconfig_path()} kubectl get pods -n sonarqube -l app=sonarqube --field-selector=status.phase=Running -o name")
+        kubectl = self._kubectl_cmd()
+        rc, out = self._ssh(f"{kubectl} get pods -n sonarqube -l app=sonarqube --field-selector=status.phase=Running -o name")
         if rc != 0:
              return {"verified": False, "error": "Failed to check pods", "details": out}
              
         pods_running = len(out.strip()) > 0
         
-        rc, out = self._ssh(f"KUBECONFIG={self._remote_kubeconfig_path()} kubectl get svc sonarqube-sonarqube -n sonarqube")
+        rc, out = self._ssh(f"{kubectl} get svc sonarqube-sonarqube -n sonarqube")
         service_ok = rc == 0
         
         verified = pods_running and service_ok
@@ -236,9 +267,9 @@ class HealthService:
         """
         Verify Prometheus and Grafana pods are running.
         """
-        kubeconfig_path = self._remote_kubeconfig_path()
-        rc, out_prom = self._ssh(f"KUBECONFIG={kubeconfig_path} kubectl get pods -n monitoring -l app.kubernetes.io/name=prometheus --field-selector=status.phase=Running -o name")
-        rc2, out_graf = self._ssh(f"KUBECONFIG={kubeconfig_path} kubectl get pods -n monitoring -l app.kubernetes.io/name=grafana --field-selector=status.phase=Running -o name")
+        kubectl = self._kubectl_cmd()
+        rc, out_prom = self._ssh(f"{kubectl} get pods -n monitoring -l app.kubernetes.io/name=prometheus --field-selector=status.phase=Running -o name")
+        rc2, out_graf = self._ssh(f"{kubectl} get pods -n monitoring -l app.kubernetes.io/name=grafana --field-selector=status.phase=Running -o name")
         
         if rc != 0 or rc2 != 0:
              return {"verified": False, "error": "Failed to check pods", "details": f"{out_prom} {out_graf}"}

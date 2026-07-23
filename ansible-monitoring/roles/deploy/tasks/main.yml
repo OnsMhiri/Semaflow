@@ -1,24 +1,48 @@
 ---
+- name: Check if Helm is installed
+  command: helm version --short
+  register: helm_check
+  changed_when: false
+  failed_when: false
+
+- name: Fail if Helm is not installed
+  fail:
+    msg: "Helm is not installed on this node. Please install Helm first (run ansible-k8s playbook)."
+  when: helm_check.rc != 0
+
+- name: Check if Monitoring stack is already deployed
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl get namespace {{ monitoring_namespace }} --no-headers -o name
+  register: monitoring_ns_check
+  changed_when: false
+  failed_when: false
+
 - name: Add Prometheus Community Helm repository
   command: helm repo add {{ monitoring_helm_repo_name }} {{ monitoring_helm_repo_url }}
   register: helm_repo_add
   changed_when: "'has been added' in helm_repo_add.stdout"
   failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+  when: monitoring_ns_check.stdout == ""
 
 - name: Update Helm repositories
   command: helm repo update
+  when: monitoring_ns_check.stdout == ""
 
 - name: Create monitoring namespace
   command: kubectl create namespace {{ monitoring_namespace }}
   register: ns_create
   changed_when: ns_create.rc == 0
   failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+  when: monitoring_ns_check.stdout == ""
 
 - name: Copy monitoring Helm values file
   template:
     src: monitoring-values.yaml.j2
     dest: /tmp/monitoring-values.yaml
     mode: "0644"
+  when: monitoring_ns_check.stdout == ""
 
 - name: Install kube-prometheus-stack via Helm
   command: >
@@ -28,18 +52,38 @@
     --namespace {{ monitoring_namespace }}
   register: helm_install
   changed_when: "'STATUS: deployed' in helm_install.stdout"
+  when: monitoring_ns_check.stdout == ""
 
-- name: Wait for Grafana pod to be running
+- name: Wait for all monitoring pods to be Running
   command: >
     kubectl get pods -n {{ monitoring_namespace }}
-    -l app.kubernetes.io/name=grafana
-    -o jsonpath='{.items[0].status.phase}'
-  register: grafana_pod_status
-  retries: 30
+    --no-headers
+    -o custom-columns='NAME:.metadata.name,STATUS:.status.phase'
+  register: monitoring_pods_status
+  retries: 60
   delay: 10
-  until: grafana_pod_status.stdout == "Running"
+  until: >
+    (monitoring_pods_status.stdout_lines | length > 0)
+    and (monitoring_pods_status.stdout_lines | select('search', 'Running') | list | length == (monitoring_pods_status.stdout_lines | length))
+    and (monitoring_pods_status.stdout_lines | select('search', 'Pending') | list | length == 0)
+    and (monitoring_pods_status.stdout_lines | select('search', 'CrashLoopBackOff') | list | length == 0)
+    and (monitoring_pods_status.stdout_lines | select('search', 'Error') | list | length == 0)
+    and (monitoring_pods_status.stdout_lines | select('search', 'Init:') | list | length == 0)
+    and (monitoring_pods_status.stdout_lines | select('search', 'Terminating') | list | length == 0)
+    and (monitoring_pods_status.stdout_lines | select('search', 'ImagePullBackOff') | list | length == 0)
+    and (monitoring_pods_status.stdout_lines | select('search', 'ErrImagePull') | list | length == 0)
   changed_when: false
-  ignore_errors: yes
+
+- name: Assert all monitoring pods are Running
+  command: >
+    kubectl -n {{ monitoring_namespace }} get pods
+    -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.phase}{"\t"}{.status.containerStatuses[*].ready}{"\n"}{end}'
+  register: monitoring_final_pods
+  changed_when: false
+
+- name: Display monitoring pod status
+  debug:
+    var: monitoring_final_pods.stdout_lines
 
 - name: Get monitoring pods
   command: kubectl -n {{ monitoring_namespace }} get pod -o wide
@@ -59,13 +103,25 @@
   debug:
     var: monitoring_svc.stdout_lines
 
+- name: Get monitoring target node IP
+  set_fact:
+    monitoring_node_ip: >-
+      {%- set ns = groups['monitoring_node'] | default([]) -%}
+      {%- if ns | length > 0 -%}
+        {{ hostvars[ns[0]]['ansible_host'] | default('localhost') }}
+      {%- elif groups['workers'] | default([]) | length > 0 -%}
+        {{ hostvars[groups['workers'][0]]['ansible_host'] | default('localhost') }}
+      {%- else -%}
+        {{ hostvars[groups['control_plane'][0]]['ansible_host'] | default('localhost') }}
+      {%- endif -%}
+
 - name: Display monitoring access info
   debug:
     msg:
       - "============================================"
       - "Monitoring stack is deployed!"
       - "============================================"
-      - "Grafana:    http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ grafana_nodeport }}"
-      - "Prometheus: http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ prometheus_nodeport }}"
+      - "Grafana:    http://{{ monitoring_node_ip }}:{{ grafana_nodeport }}"
+      - "Prometheus: http://{{ monitoring_node_ip }}:{{ prometheus_nodeport }}"
       - "Grafana credentials: admin / admin"
       - "============================================"

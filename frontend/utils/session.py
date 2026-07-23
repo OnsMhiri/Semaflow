@@ -12,6 +12,18 @@ from typing import Optional
 
 SESSION_TIMEOUT = 3600 * 8  # 8 hours in seconds
 
+_PERSISTENT_UI_KEYS = {
+    "dark_mode",
+}
+
+
+def _clear_transient_ui_state() -> None:
+    """Remove page-specific runtime state so old workflow/errors don't leak across accounts."""
+    for key in list(st.session_state.keys()):
+        if key in _PERSISTENT_UI_KEYS:
+            continue
+        st.session_state.pop(key, None)
+
 
 def _hash_session(username: str, timestamp: int) -> str:
     """Create a simple session hash (NOT cryptographically secure, for demo only)."""
@@ -97,6 +109,8 @@ def save_session(username: str, full_name: str):
     session_hash = _hash_session(username, timestamp)
     encoded_data = _encode_session_data(username, full_name, timestamp)
     
+    _clear_transient_ui_state()
+
     # Update session state
     st.session_state.authenticated = True
     st.session_state.username = username
@@ -118,6 +132,8 @@ def clear_session():
     Clear session state and query params.
     Call this on logout.
     """
+    _clear_transient_ui_state()
+
     st.session_state.authenticated = False
     st.session_state.username = ""
     st.session_state.full_name = ""

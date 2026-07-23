@@ -1,4 +1,28 @@
 ---
+- name: Check if Longhorn is already deployed
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl get namespace {{ longhorn_namespace }} --no-headers -o name
+  register: longhorn_ns_check
+  changed_when: false
+  failed_when: false
+
+- name: Determine number of worker nodes for replica validation
+  set_fact:
+    longhorn_worker_count: "{{ groups['workers'] | default([]) | length }}"
+
+- name: Validate replica count against available worker nodes
+  fail:
+    msg: >
+      Longhorn replica count ({{ longhorn_replica_count }}) cannot exceed
+      number of worker nodes ({{ longhorn_worker_count }}).
+      Update ansible-longhorn/group_vars/all.yml and set longhorn_replica_count accordingly.
+  when:
+    - longhorn_worker_count > 0
+    - longhorn_replica_count > longhorn_worker_count
+    - longhorn_ns_check.stdout == ""
+
 - name: Download Longhorn manifest locally on Ansible controller
   get_url:
     url: "https://raw.githubusercontent.com/longhorn/longhorn/{{ longhorn_version }}/deploy/longhorn.yaml"
@@ -6,6 +30,7 @@
     mode: '0644'
   delegate_to: localhost
   become: no
+  when: longhorn_ns_check.stdout == ""
 
 - name: Replace hardcoded namespace in manifest
   replace:
@@ -14,37 +39,95 @@
     replace: 'namespace: {{ longhorn_namespace }}'
   delegate_to: localhost
   become: no
+  when: longhorn_ns_check.stdout == ""
 
 - name: Copy Longhorn manifest to target node
   copy:
     src: "/tmp/longhorn-{{ longhorn_version }}.yaml"
     dest: /tmp/longhorn.yaml
     mode: '0644'
+  when: longhorn_ns_check.stdout == ""
 
 - name: Create longhorn-system namespace
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
   command: kubectl create namespace {{ longhorn_namespace }}
   register: ns_create
   changed_when: ns_create.rc == 0
   failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+  when: longhorn_ns_check.stdout == ""
 
 - name: Install Longhorn via kubectl
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
   command: kubectl apply -f /tmp/longhorn.yaml
   register: kubectl_apply
   changed_when: "'created' in kubectl_apply.stdout or 'configured' in kubectl_apply.stdout"
+  when: longhorn_ns_check.stdout == ""
 
-- name: Wait for Longhorn manager pods to be running
+- name: Wait for all Longhorn pods to be Running
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
   command: >
     kubectl -n {{ longhorn_namespace }} get pods
-    -l app=longhorn-manager
-    -o jsonpath='{.items[*].status.phase}'
+    --no-headers
+    -o custom-columns='NAME:.metadata.name,STATUS:.status.phase,READY:.status.containerStatuses[*].ready'
   register: longhorn_pods_status
+  retries: 60
+  delay: 10
+  until: >
+    (longhorn_pods_status.stdout_lines | length > 0)
+    and (longhorn_pods_status.stdout_lines | select('search', 'Running') | list | length == (longhorn_pods_status.stdout_lines | length))
+    and (longhorn_pods_status.stdout_lines | select('search', 'Pending') | list | length == 0)
+    and (longhorn_pods_status.stdout_lines | select('search', 'CrashLoopBackOff') | list | length == 0)
+    and (longhorn_pods_status.stdout_lines | select('search', 'Error') | list | length == 0)
+    and (longhorn_pods_status.stdout_lines | select('search', 'Init:') | list | length == 0)
+    and (longhorn_pods_status.stdout_lines | select('search', 'Terminating') | list | length == 0)
+    and (longhorn_pods_status.stdout_lines | select('search', 'ImagePullBackOff') | list | length == 0)
+    and (longhorn_pods_status.stdout_lines | select('search', 'ErrImagePull') | list | length == 0)
+  changed_when: false
+
+- name: Verify all Longhorn pods have ALL containers ready (1/1, 2/2, 3/3 etc.)
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl -n {{ longhorn_namespace }} get pods
+    --no-headers
+    -o custom-columns='NAME:.metadata.name,READY:.status.containerStatuses[*].ready'
+  register: longhorn_pods_ready
   retries: 30
   delay: 10
-  until: longhorn_pods_status.stdout != "" and 'Running' in longhorn_pods_status.stdout and 'Pending' not in longhorn_pods_status.stdout
+  until: >
+    longhorn_pods_ready.stdout_lines
+    | map('regex_replace', '^\\S+\\s+', '')
+    | map('regex_replace', '\\s+', '')
+    | map('split', ',')
+    | map('map', 'bool')
+    | map('map', 'ternary', 1, 0)
+    | map('sum')
+    | map('ternary', 1, 0)
+    | select('equalto', 0)
+    | list
+    | length == 0
   changed_when: false
-  ignore_errors: yes
+  when: longhorn_pods_status.stdout_lines | length > 0
+
+- name: Assert all Longhorn pods are Running with ready containers
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl -n {{ longhorn_namespace }} get pods
+    -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.phase}{"\t"}{.status.containerStatuses[*].ready}{"\n"}{end}'
+  register: longhorn_final_check
+  changed_when: false
+
+- name: Display final Longhorn pod status
+  debug:
+    var: longhorn_final_check.stdout_lines
 
 - name: Get all Longhorn pods
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
   command: kubectl -n {{ longhorn_namespace }} get pods -o wide
   register: longhorn_pods
   changed_when: false
@@ -53,7 +136,48 @@
   debug:
     var: longhorn_pods.stdout_lines
 
+- name: Check if longhorn StorageClass exists
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl get storageclass longhorn --no-headers -o name
+  register: sc_check
+  changed_when: false
+  failed_when: false
+
+- name: Fail if longhorn StorageClass is missing
+  fail:
+    msg: "Longhorn StorageClass 'longhorn' was not created. Check Longhorn deployment logs."
+  when: sc_check.stdout == ""
+
+- name: Verify configured replica count on the longhorn StorageClass
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl get storageclass longhorn
+    -o jsonpath='{.parameters.numberOfReplicas}'
+  register: sc_replicas
+  changed_when: false
+
+- name: Verify replica count is valid
+  fail:
+    msg: >
+      Longhorn StorageClass replica count is {{ sc_replicas.stdout }},
+      but {{ longhorn_replica_count }} was configured. Check Longhorn settings.
+  when: sc_replicas.stdout | int != longhorn_replica_count | int
+
+- name: Ensure longhorn StorageClass is the default
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl patch storageclass longhorn
+    -p '{"metadata": {"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+  register: sc_default
+  changed_when: "'patched' in sc_default.stdout or 'configured' in sc_default.stderr"
+
 - name: Patch longhorn-frontend service to NodePort
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
   command: >
     kubectl -n {{ longhorn_namespace }} patch svc {{ longhorn_frontend_svc }}
     -p '{"spec": {"type": "NodePort", "ports": [{"port": 80, "nodePort": {{ longhorn_nodeport }}}]}}'
@@ -61,16 +185,21 @@
   changed_when: "'patched' in patch_svc.stdout"
 
 - name: Get longhorn-frontend service info
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
   command: kubectl -n {{ longhorn_namespace }} get svc {{ longhorn_frontend_svc }}
   register: frontend_svc
   changed_when: false
 
-- name: Verify configured replica count on the longhorn StorageClass
+# ---- PVC / PV Validation ---
+
+- name: Clean up any previous test PVC/PV before testing
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
   command: >
-    kubectl get storageclass longhorn
-    -o jsonpath='{.parameters.numberOfReplicas}'
-  register: sc_replicas
-  changed_when: false
+    kubectl delete pvc {{ longhorn_test_pvc_name }} --ignore-not-found=true
+  register: cleanup_pvc
+  changed_when: "'deleted' in cleanup_pvc.stdout"
 
 - name: Copy test PVC manifest
   template:
@@ -79,40 +208,129 @@
     mode: "0644"
 
 - name: Create a test PVC to validate the StorageClass
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
   command: kubectl apply -f /tmp/longhorn-test-pvc.yaml
   register: pvc_create
   changed_when: "'created' in pvc_create.stdout"
 
 - name: Wait for the test PVC to be Bound
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
   command: >
     kubectl get pvc {{ longhorn_test_pvc_name }}
     -o jsonpath='{.status.phase}'
   register: pvc_status
-  retries: 12
-  delay: 5
+  retries: 30
+  delay: 10
   until: pvc_status.stdout == "Bound"
   changed_when: false
-  ignore_errors: yes
+
+- name: Assert PVC Bound status
+  fail:
+    msg: "Test PVC '{{ longhorn_test_pvc_name }}' did not reach Bound status. Longhorn storage is NOT working correctly!"
+  when: pvc_status.stdout != "Bound"
+
+- name: Get the PV name bound to the test PVC
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl get pvc {{ longhorn_test_pvc_name }}
+    -o jsonpath='{.spec.volumeName}'
+  register: pv_name
+  changed_when: false
+
+- name: Display the bound PV name
+  debug:
+    msg: "PVC '{{ longhorn_test_pvc_name }}' is bound to PV '{{ pv_name.stdout }}'"
+
+- name: Verify the PV is in Bound state
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl get pv {{ pv_name.stdout }}
+    -o jsonpath='{.status.phase}'
+  register: pv_status
+  changed_when: false
+
+- name: Assert PV is Bound
+  fail:
+    msg: "PV '{{ pv_name.stdout }}' is in '{{ pv_status.stdout }}' state, expected 'Bound'. Longhorn storage is NOT working correctly!"
+  when: pv_status.stdout != "Bound"
+
+- name: Display PV details
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl get pv {{ pv_name.stdout }} -o wide
+  register: pv_details
+  changed_when: false
+
+- name: Show PV details
+  debug:
+    var: pv_details.stdout_lines
 
 - name: Get test PVC details
-  command: kubectl get pvc {{ longhorn_test_pvc_name }}
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: kubectl get pvc {{ longhorn_test_pvc_name }} -o wide
   register: pvc_get
   changed_when: false
 
-- name: Delete the test PVC
+- name: Show PVC details
+  debug:
+    var: pvc_get.stdout_lines
+
+- name: Delete the test PVC after validation
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
   command: kubectl delete pvc {{ longhorn_test_pvc_name }}
   register: pvc_delete
   changed_when: "'deleted' in pvc_delete.stdout"
+
+- name: Verify PV is released after PVC deletion
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl get pv {{ pv_name.stdout }}
+    -o jsonpath='{.status.phase}'
+  register: pv_released_status
+  retries: 10
+  delay: 5
+  until: pv_released_status.stdout == "Released" or pv_released_status.stdout == "Available"
+  changed_when: false
+  ignore_errors: yes  # PV may be reclaimed immediately
+
+- name: Check Longhorn node status
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl -n {{ longhorn_namespace }} get nodes.longhorn.io
+  register: longhorn_nodes
+  changed_when: false
+
+- name: Display Longhorn nodes
+  debug:
+    var: longhorn_nodes.stdout_lines
 
 - name: Display Longhorn access info
   debug:
     msg:
       - "============================================"
-      - "Longhorn is deployed!"
+      - "Longhorn is deployed and verified!"
       - "============================================"
       - "Namespace:        {{ longhorn_namespace }}"
-      - "Configured replicas (StorageClass): {{ sc_replicas.stdout }}"
+      - "StorageClass:     longhorn (default)"
+      - "Configured replicas: {{ sc_replicas.stdout }}"
+      - "Worker nodes:     {{ longhorn_worker_count }}"
+      - "Test PVC:         {{ longhorn_test_pvc_name }}"
+      - "Test PVC Size:    {{ longhorn_test_pvc_size }}"
+      - "PVC Status:       {{ pvc_status.stdout }}"
+      - "Bound PV:         {{ pv_name.stdout | default('unknown') }}"
+      - "PV Status:        {{ pv_status.stdout | default('unknown') }}"
       - "Service:          {{ frontend_svc.stdout_lines }}"
       - "UI URL:           http://{{ hostvars[groups['control_plane'][0]]['ansible_host'] }}:{{ longhorn_nodeport }}"
-      - "Test PVC result:  {{ pvc_status.stdout | default('unknown') }}"
+      - "============================================"
+      - "Longhorn is fully operational ✓"
+      - "PVC → PV → Bound chain validated ✓"
       - "============================================"

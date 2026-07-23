@@ -6,6 +6,14 @@
     path: /etc/kubernetes/kubelet.conf
   register: kubelet_conf
 
+- name: Tell kubelet to use the correct node IP
+  copy:
+    dest: /etc/default/kubelet
+    content: |
+      KUBELET_EXTRA_ARGS="--node-ip={{ ansible_host }}"
+    mode: '0644'
+  when: not kubelet_conf.stat.exists
+
 - name: Copy kubeadm join command to worker
   copy:
     src: "{{ join_command_local_path }}"
@@ -16,3 +24,23 @@
 - name: Execute kubeadm join
   command: sh /tmp/kubeadm_join_command.sh
   when: not kubelet_conf.stat.exists
+
+- name: Wait for worker node to be Ready (via control-plane)
+  command: >
+    kubectl wait --for=condition=Ready node/{{ ansible_hostname }}
+    --timeout=300s
+  environment:
+    KUBECONFIG: "/etc/kubernetes/admin.conf"
+  delegate_to: "{{ groups['control_plane'][0] }}"
+  register: wait_worker
+  changed_when: false
+  retries: 15
+  delay: 10
+  until: wait_worker is success
+  when: not kubelet_conf.stat.exists
+
+- name: Display worker node readiness
+  debug:
+    var: wait_worker.stdout_lines
+  delegate_to: "{{ groups['control_plane'][0] }}"
+  when: wait_worker is defined and wait_worker.stdout_lines is defined

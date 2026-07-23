@@ -3,6 +3,17 @@
   set_fact:
     gitlab_pipeline_token: "{{ lookup('file', '/tmp/gitlab_pat_token.txt') | trim }}"
 
+- name: Check if Helm is installed
+  command: helm version --short
+  register: helm_check
+  changed_when: false
+  failed_when: false
+
+- name: Fail if Helm is not installed
+  fail:
+    msg: "Helm is not installed on this node. Please install Helm first (run ansible-k8s playbook)."
+  when: helm_check.rc != 0
+
 - name: Register GitLab Runner via API
   uri:
     url: "http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}/api/v4/user/runners"
@@ -24,20 +35,32 @@
     gitlab_runner_token: "{{ runner_registration.json.token }}"
   when: runner_registration.status == 201
 
+- name: Check if GitLab Runner is already deployed
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  command: >
+    kubectl get namespace {{ gitlab_runner_namespace }} --no-headers -o name
+  register: runner_ns_check
+  changed_when: false
+  failed_when: false
+
 - name: Add GitLab Helm repository
   command: helm repo add {{ gitlab_runner_helm_repo_name }} {{ gitlab_runner_helm_repo_url }}
   register: helm_repo_add
   changed_when: "'has been added' in helm_repo_add.stdout"
   failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+  when: runner_ns_check.stdout == ""
 
 - name: Update Helm repositories
   command: helm repo update
+  when: runner_ns_check.stdout == ""
 
 - name: Create gitlab-runner namespace
   command: kubectl create namespace {{ gitlab_runner_namespace }}
   register: ns_create
   changed_when: ns_create.rc == 0
   failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+  when: runner_ns_check.stdout == ""
 
 - name: Install GitLab Runner via Helm
   command: >
@@ -46,9 +69,42 @@
     --set gitlabUrl=http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}
     --set runnerToken={{ gitlab_runner_token }}
     --set rbac.create=true
-  when: runner_registration.status == 201
+  when:
+    - runner_registration.status == 201
+    - runner_ns_check.stdout == ""
   register: helm_install
   changed_when: "'STATUS: deployed' in helm_install.stdout"
+
+- name: Wait for GitLab Runner pods to be Running
+  command: >
+    kubectl get pods -n {{ gitlab_runner_namespace }}
+    --no-headers
+    -o custom-columns='NAME:.metadata.name,STATUS:.status.phase'
+  register: runner_pods_status
+  retries: 60
+  delay: 10
+  until: >
+    (runner_pods_status.stdout_lines | length > 0)
+    and (runner_pods_status.stdout_lines | select('search', 'Running') | list | length == (runner_pods_status.stdout_lines | length))
+    and (runner_pods_status.stdout_lines | select('search', 'Pending') | list | length == 0)
+    and (runner_pods_status.stdout_lines | select('search', 'CrashLoopBackOff') | list | length == 0)
+    and (runner_pods_status.stdout_lines | select('search', 'Error') | list | length == 0)
+    and (runner_pods_status.stdout_lines | select('search', 'Init:') | list | length == 0)
+    and (runner_pods_status.stdout_lines | select('search', 'Terminating') | list | length == 0)
+    and (runner_pods_status.stdout_lines | select('search', 'ImagePullBackOff') | list | length == 0)
+    and (runner_pods_status.stdout_lines | select('search', 'ErrImagePull') | list | length == 0)
+  changed_when: false
+
+- name: Assert all GitLab Runner pods are Running
+  command: >
+    kubectl -n {{ gitlab_runner_namespace }} get pods
+    -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.phase}{"\t"}{.status.containerStatuses[*].ready}{"\n"}{end}'
+  register: runner_final_pods
+  changed_when: false
+
+- name: Display GitLab Runner pod status
+  debug:
+    var: runner_final_pods.stdout_lines
 
 - name: Display GitLab access info
   debug:

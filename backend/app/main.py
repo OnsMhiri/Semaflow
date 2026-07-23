@@ -495,7 +495,14 @@ def cluster_verify() -> dict:
              f"{ssh_user}@{cp_ip}", cmd],
             capture_output=True, text=True, timeout=20,
         )
+        if r.returncode == 0:
+            return 0, r.stdout.strip()
         return r.returncode, (r.stdout + r.stderr).strip()
+
+    if ssh_user == "root":
+        kubectl_cmd = "kubectl --kubeconfig=/etc/kubernetes/admin.conf"
+    else:
+        kubectl_cmd = "sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf"
 
     result = {"containerd": {}, "calico": {}, "error": None}
 
@@ -509,8 +516,8 @@ def cluster_verify() -> dict:
 
     try:
         rc, out = _ssh(
-            "KUBECONFIG=/root/.kube/config kubectl get pods -n kube-system "
-            "-l k8s-app=calico-node --no-headers 2>&1"
+            f"{kubectl_cmd} get pods -n kube-system "
+            "-l k8s-app=calico-node --no-headers"
         )
         running = "Running" in out
         result["calico"] = {"ok": running, "detail": out}
@@ -553,10 +560,18 @@ def cluster_nodes() -> dict:
              f"{ssh_user}@{cp_ip}", cmd],
             capture_output=True, text=True, timeout=30,
         )
+        if r.returncode == 0:
+            return 0, r.stdout.strip()
         return r.returncode, (r.stdout + r.stderr).strip()
 
+    # Use --kubeconfig flag instead of KUBECONFIG env var because sudo strips env vars
+    if ssh_user == "root":
+        kubectl_cmd = "kubectl --kubeconfig=/etc/kubernetes/admin.conf"
+    else:
+        kubectl_cmd = "sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf"
+
     # 1. get nodes JSON
-    rc, out = _ssh("KUBECONFIG=/root/.kube/config kubectl get nodes -o json 2>&1")
+    rc, out = _ssh(f"{kubectl_cmd} get nodes -o json")
     if rc != 0:
         logger.warning("cluster/nodes: SSH command failed (rc=%d): %s", rc, out)
         return {"nodes": [], "error": "Cluster not reachable"}
@@ -568,7 +583,7 @@ def cluster_nodes() -> dict:
 
     # 2. kubectl top nodes (may not be available — best-effort)
     _, top_out = _ssh(
-        "KUBECONFIG=/root/.kube/config kubectl top nodes --no-headers 2>&1"
+        f"{kubectl_cmd} top nodes --no-headers"
     )
     # parse "NAME  CPU(cores)  CPU%  MEMORY(bytes)  MEMORY%"
     top_map: dict = {}
@@ -605,6 +620,96 @@ def cluster_nodes() -> dict:
         })
 
     return {"nodes": nodes, "error": None}
+
+
+# ---------------------------------------------------------------------------
+# Storage & Volumes
+# ---------------------------------------------------------------------------
+
+@app.get("/cluster/longhorn-volumes")
+def longhorn_volumes() -> dict:
+    """
+    SSH into control-plane and run kubectl to fetch longhorn PVs and PVCs.
+    """
+    import json as _json
+    import subprocess
+
+    inv = inventory_service.read_inventory()
+    try:
+        k8s      = inv["all"]["children"]["k8s_cluster"]["children"]
+        cp_hosts = k8s["control_plane"]["hosts"]
+        cp_name  = next(iter(cp_hosts))
+        cp_ip    = cp_hosts[cp_name]["ansible_host"]
+        vars_    = inv["all"].get("vars", {})
+        ssh_user = vars_.get("ansible_user", "root")
+        ssh_key  = vars_.get("ansible_ssh_private_key_file", "~/.ssh/id_rsa")
+    except (KeyError, StopIteration):
+        return {"volumes": [], "error": "Inventory not configured"}
+
+    def _ssh(cmd: str) -> tuple[int, str]:
+        key_path = str(ssh_key).replace("~", str(Path.home()))
+        r = subprocess.run(
+            ["ssh", "-i", key_path,
+             "-o", "StrictHostKeyChecking=no",
+             "-o", "ConnectTimeout=8",
+             f"{ssh_user}@{cp_ip}", cmd],
+            capture_output=True, text=True, timeout=30,
+        )
+        if r.returncode == 0:
+            return 0, r.stdout.strip()
+        return r.returncode, (r.stdout + r.stderr).strip()
+
+    if ssh_user == "root":
+        kubectl_cmd = "kubectl --kubeconfig=/etc/kubernetes/admin.conf"
+    else:
+        kubectl_cmd = "sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf"
+
+    rc, pv_out = _ssh(f"{kubectl_cmd} get pv -o json")
+    if rc != 0:
+        return {"volumes": [], "error": f"Failed to get PVs: {pv_out}"}
+
+    rc, pvc_out = _ssh(f"{kubectl_cmd} get pvc -A -o json")
+    if rc != 0:
+        return {"volumes": [], "error": f"Failed to get PVCs: {pvc_out}"}
+
+    try:
+        pvs = _json.loads(pv_out).get("items", [])
+        pvcs = _json.loads(pvc_out).get("items", [])
+    except Exception:
+        return {"volumes": [], "error": "Could not parse kubectl JSON output"}
+
+    # Filter PVs for longhorn
+    lh_pvs = [pv for pv in pvs if pv.get("spec", {}).get("storageClassName") == "longhorn"]
+    
+    # Map PVCs to PVs
+    pvc_map = {
+        pvc.get("spec", {}).get("volumeName"): pvc
+        for pvc in pvcs
+    }
+
+    volumes = []
+    for pv in lh_pvs:
+        pv_name = pv["metadata"]["name"]
+        capacity = pv.get("spec", {}).get("capacity", {}).get("storage", "Unknown")
+        status = pv.get("status", {}).get("phase", "Unknown")
+        
+        pvc = pvc_map.get(pv_name)
+        if pvc:
+            namespace = pvc["metadata"]["namespace"]
+            pvc_name = pvc["metadata"]["name"]
+        else:
+            namespace = "—"
+            pvc_name = "—"
+            
+        volumes.append({
+            "pv_name": pv_name,
+            "pvc_name": pvc_name,
+            "namespace": namespace,
+            "capacity": capacity,
+            "status": status,
+        })
+
+    return {"volumes": volumes, "error": None}
 
 
 # ---------------------------------------------------------------------------
@@ -875,10 +980,13 @@ def get_argocd_credentials() -> dict:
 
     key_path = str(ssh_key).replace("~", str(Path.home()))
     
-    # Needs sudo or root to run kubectl if the ssh user isn't root
-    kubectl_prefix = "kubectl" if ssh_user == "root" else "sudo kubectl"
+    # Use --kubeconfig flag instead of KUBECONFIG env var because sudo strips env vars
+    if ssh_user == "root":
+        kubectl_cmd = "kubectl --kubeconfig=/etc/kubernetes/admin.conf"
+    else:
+        kubectl_cmd = "sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf"
     
-    cmd = f"{kubectl_prefix} -n argocd get secret argocd-initial-admin-secret -o jsonpath='{{.data.password}}' | base64 -d"
+    cmd = f"{kubectl_cmd} -n argocd get secret argocd-initial-admin-secret -o jsonpath='{{.data.password}}' | base64 -d"
     
     try:
         r = subprocess.run(

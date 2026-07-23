@@ -6,6 +6,14 @@
     path: /etc/kubernetes/admin.conf
   register: kubeadm_admin_conf
 
+- name: Tell kubelet to use the correct node IP
+  copy:
+    dest: /etc/default/kubelet
+    content: |
+      KUBELET_EXTRA_ARGS="--node-ip={{ ansible_host }}"
+    mode: '0644'
+  when: not kubeadm_admin_conf.stat.exists
+
 - name: Initialize control-plane with kubeadm
   command: >
     kubeadm init
