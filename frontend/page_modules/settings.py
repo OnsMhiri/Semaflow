@@ -194,7 +194,7 @@ def render_settings():
 
         # Reset all component states via backend by calling reset endpoint
         try:
-            _req.post(f"{BASE_URL}/deploy/reset", timeout=5)
+            _req.post(f"{BASE_URL}/deploy/reset", params={"owner": username}, timeout=5)
             st.success("● All deployment statuses reset to zero. Platform is ready for fresh deployment.")
         except Exception as e:
             st.warning(f"Session state cleared, but backend reset may have failed: {e}")

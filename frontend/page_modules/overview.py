@@ -187,11 +187,17 @@ def render_overview():
         )
     with c4:
         pct = int(len(deployed_names) / total * 100) if total else 0
-        metric_card(
-            title="Progress",
-            value=f"{pct}%",
-            subtitle="platform ready",
-            progress=len(deployed_names) / total if total else 0,
+        st.markdown(
+            f"""
+            <div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;padding:1.2rem;min-height:140px;display:flex;flex-direction:column;align-items:center;justify-content:center;'>
+                <div style='font-size:0.8rem;color:#5A5278;font-weight:700;margin-bottom:0.8rem;align-self:flex-start;'>Working Percent</div>
+                <div style='width:74px;height:74px;border-radius:50%;background:conic-gradient(#12B76A {pct}%, #E0D8F5 0);display:flex;align-items:center;justify-content:center;'>
+                    <div style='width:56px;height:56px;background:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1.1rem;color:#221C33;'>
+                        {pct}%
+                    </div>
+                </div>
+            </div>
+            """, unsafe_allow_html=True
         )
 
     large_spacer()

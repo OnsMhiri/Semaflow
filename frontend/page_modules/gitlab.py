@@ -9,7 +9,7 @@ import requests as _requests
 import streamlit as st
 
 from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node
-from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node
+from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_tool_insights
 
 
 def _status_banner(comp):
@@ -41,7 +41,7 @@ def _status_banner(comp):
 
 
 def render_gitlab():
-    page_header("GitLab", "Source control and CI/CD pipelines", icon="🦊")
+    page_header("GitLab", "Source control and CI/CD pipelines — host your repositories and run automated workflows securely", icon="🦊")
 
     try:
         comp = get_component("gitlab")
@@ -99,29 +99,26 @@ def render_gitlab():
                 st.error(f"Failed to assign node: {str(e)}")
         small_spacer()
 
-    # ── component info ─────────────────────────────────────────────────────────
-    left, right = st.columns(2)
-    with left:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Component</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Name:</b> {comp['name']}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Folder:</b> <code>{comp['folder']}</code></div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Status:</b> {status}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Description:</b> {comp['description']}</div>"
-            "</div>", unsafe_allow_html=True)
-
-    with right:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Access</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;'><b>URL:</b> http://&lt;gitlab-worker-ip&gt;</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;'><b>Registry:</b> http://&lt;gitlab-worker-ip&gt;:5050</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;margin-top:8px;'>"
-            "Default root password defined in <code>ansible-gitlab/group_vars/all.yml</code></div>"
-            "</div>", unsafe_allow_html=True)
+    # ── Component Insights ─────────────────────────────────────────────────────
+    if status == "deployed":
+        st.markdown("### 📊 GitLab Insights")
+        if st.button("Refresh Insights 🔄", key="gl_refresh"):
+            st.session_state["gl_insights"] = None
+        
+        if "gl_insights" not in st.session_state or st.session_state["gl_insights"] is None:
+            with st.spinner("Fetching live GitLab runners data..."):
+                try:
+                    st.session_state["gl_insights"] = get_tool_insights("gitlab")
+                except Exception as exc:
+                    st.session_state["gl_insights"] = {"error": str(exc)}
+                    
+        insights = st.session_state.get("gl_insights", {})
+        if "error" in insights:
+            st.error(f"Could not load insights: {insights['error']}")
+        elif "runners" in insights and insights["runners"]:
+            st.dataframe(insights["runners"], use_container_width=True)
+        else:
+            st.info("No GitLab runners found or API not accessible.")
 
     large_spacer()
 

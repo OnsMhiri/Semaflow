@@ -1,24 +1,34 @@
 ---
+- name: Check if SonarQube is already installed
+  command: helm status {{ sonarqube_helm_release_name }} --namespace {{ sonarqube_namespace }}
+  register: sonarqube_installed
+  changed_when: false
+  ignore_errors: true
+
 - name: Add SonarQube Helm repository
   command: helm repo add {{ sonarqube_helm_repo_name }} {{ sonarqube_helm_repo_url }}
   register: helm_repo_add
   changed_when: "'has been added' in helm_repo_add.stdout"
   failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+  when: sonarqube_installed.rc != 0
 
 - name: Update Helm repositories
   command: helm repo update
+  when: sonarqube_installed.rc != 0
 
 - name: Create sonarqube namespace
   command: kubectl create namespace {{ sonarqube_namespace }}
   register: ns_create
   changed_when: ns_create.rc == 0
   failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+  when: sonarqube_installed.rc != 0
 
 - name: Copy SonarQube Helm values file
   template:
     src: sonarqube-values.yaml.j2
     dest: /tmp/sonarqube-values.yaml
     mode: "0644"
+  when: sonarqube_installed.rc != 0
 
 - name: Install SonarQube via Helm
   command: >
@@ -30,6 +40,7 @@
     --namespace {{ sonarqube_namespace }}
   register: helm_install
   changed_when: "'STATUS: deployed' in helm_install.stdout"
+  when: sonarqube_installed.rc != 0
 
 - name: Wait for SonarQube pod to be running
   command: >
@@ -42,6 +53,7 @@
   until: sonarqube_pod_status.stdout == "Running"
   changed_when: false
   ignore_errors: yes
+  when: sonarqube_installed.rc != 0
 
 - name: Get SonarQube pods
   command: kubectl -n {{ sonarqube_namespace }} get pod -o wide
@@ -67,7 +79,7 @@
       - "============================================"
       - "SonarQube is deployed!"
       - "============================================"
-      - "URL:      http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ sonarqube_nodeport }}"
+      - "<a href='http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ sonarqube_nodeport }}' target='_blank'><button style='background-color: #7C3AED; border: none; color: white; padding: 10px 20px; text-align: center; text-decoration: none; display: inline-block; font-size: 14px; margin: 4px 2px; cursor: pointer; border-radius: 8px;'>Open SonarQube UI</button></a>"
       - "Username: admin"
       - "Password: admin (change on first login)"
       - "============================================"

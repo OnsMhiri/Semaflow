@@ -9,7 +9,7 @@ import requests as _requests
 import streamlit as st
 
 from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card
-from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health
+from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health, get_tool_insights
 
 
 def _status_banner(comp):
@@ -39,7 +39,7 @@ def _status_banner(comp):
 
 
 def render_monitoring():
-    page_header("Monitoring", "Prometheus + Grafana observability stack", icon="📈")
+    page_header("Monitoring", "Prometheus + Grafana observability stack — monitor your cluster metrics and configure real-time alerts", icon="📈")
 
     try:
         comp = get_component("monitoring")
@@ -121,30 +121,27 @@ def render_monitoring():
             st.session_state.monitoring_target_node = selected_node
         small_spacer()
 
-    # ── component info ─────────────────────────────────────────────────────────
-    left, right = st.columns(2)
-    with left:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Component</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Name:</b> {comp['name']}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Folder:</b> <code>{comp['folder']}</code></div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Status:</b> {status}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Description:</b> {comp['description']}</div>"
-            "</div>", unsafe_allow_html=True)
-    with right:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Access</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;'>"
-            "<b>Grafana:</b> port-forward <code>svc/grafana 3000:80</code></div>"
-            "<div style='font-size:0.85rem;color:#5A5278;margin-top:4px;'>"
-            "<b>Prometheus:</b> port-forward <code>svc/prometheus-server 9090:80</code></div>"
-            "<div style='font-size:0.85rem;color:#5A5278;margin-top:6px;'>"
-            "Default Grafana login: <b>admin / admin</b></div>"
-            "</div>", unsafe_allow_html=True)
+    # ── Component Insights ─────────────────────────────────────────────────────
+    if status == "deployed":
+        st.markdown("### 📊 Monitoring Insights (Prometheus Alerts)")
+        if st.button("Refresh Insights 🔄", key="mon_refresh"):
+            st.session_state["mon_insights"] = None
+        
+        if "mon_insights" not in st.session_state or st.session_state["mon_insights"] is None:
+            with st.spinner("Fetching live alerts data..."):
+                try:
+                    st.session_state["mon_insights"] = get_tool_insights("monitoring")
+                except Exception as exc:
+                    st.session_state["mon_insights"] = {"error": str(exc)}
+                    
+        insights = st.session_state.get("mon_insights", {})
+        if "error" in insights:
+            st.error(f"Could not load insights: {insights['error']}")
+        elif "firing_alerts" in insights and insights["firing_alerts"]:
+            st.metric("Total Firing Alerts", insights.get("total_firing", len(insights["firing_alerts"])))
+            st.dataframe(insights["firing_alerts"], use_container_width=True)
+        else:
+            st.success("No firing alerts! Monitoring API accessible and system is healthy.")
 
     large_spacer()
 

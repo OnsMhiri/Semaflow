@@ -21,6 +21,8 @@ from utils.api_client import (
     create_project as _api_create_project,
     protect_branch as _api_protect_branch,
     update_stage as _api_update_stage,
+    get_gitlab_pipeline as _api_get_gitlab_pipeline,
+    get_gitlab_branches as _api_get_gitlab_branches,
 )
 
 
@@ -47,7 +49,7 @@ def render_projects():
 
     page_header(
         "Projects",
-        f"Your CI/CD pipelines &nbsp;·&nbsp; logged in as <b>{username}</b>",
+        f"Your isolated workspace to manage code, CI/CD pipelines, and branch protection &nbsp;·&nbsp; logged in as <b>{username}</b>",
         icon="📁",
     )
 
@@ -58,49 +60,57 @@ def render_projects():
         unsafe_allow_html=True,
     )
 
-    with st.form("new_project_form", clear_on_submit=True):
+    st.info(
+        "**How to use this:**\n"
+        "1. Create a repository in your GitLab instance.\n"
+        "2. Push your application code and a `.gitlab-ci.yml` pipeline file to the repository.\n"
+        "3. Enter the Project Name and Repository URL below. We will automatically detect your branches.\n"
+        "4. Create the project here to monitor its CI/CD pipeline and enforce branch protection."
+    )
+
+    # We use a container instead of st.form to allow dynamic fetching of branches
+    with st.container():
         r1c1, r1c2 = st.columns(2)
         with r1c1:
-            p_name = st.text_input("Project Name", placeholder="my-app")
+            p_name = st.text_input("Project Name", placeholder="my-app", key="new_proj_name")
         with r1c2:
             p_repo = st.text_input(
                 "Repository URL",
                 placeholder="http://<gitlab-ip>/group/repo.git",
+                key="new_proj_repo"
             )
 
-        r2c1, r2c2 = st.columns(2)
-        with r2c1:
-            p_branch = st.text_input("Default Branch", value="main")
-        with r2c2:
-            p_stages = st.text_input(
-                "Pipeline Stages (comma-separated)",
-                value="build,test,deploy",
-            )
+        # Dynamic branch detection
+        detected_branches = []
+        if p_repo.strip():
+            detected_branches = _api_get_gitlab_branches(p_repo.strip())
+
+        if detected_branches:
+            p_branch = st.selectbox("Default Branch", detected_branches, key="new_proj_branch_sel")
+        else:
+            p_branch = st.text_input("Default Branch", value="main", key="new_proj_branch_text", help="Type your default branch if the repository is empty or branches cannot be fetched.")
 
         p_protect = st.toggle(
             "🔒 Protect branch on GitLab after creation",
             value=False,
             help=(
                 "Calls the GitLab API to protect this branch immediately. "
-                "Requires GitLab to be deployed and its PAT available."
+                "Requires GitLab to be deployed, PAT available, and the branch must exist."
             ),
         )
 
-        submitted = st.form_submit_button(
-            "Create Project", type="primary", use_container_width=True
-        )
+        submitted = st.button("Create Project", type="primary", use_container_width=True)
 
     if submitted:
         if not p_name.strip() or not p_repo.strip():
             st.warning("Project name and repository URL are required.")
         else:
             try:
-                stages = [s.strip() for s in p_stages.split(",") if s.strip()]
                 proj = _api_create_project({
                     "name":           p_name.strip(),
                     "repo_url":       p_repo.strip(),
                     "branch":         p_branch.strip() or "main",
-                    "stages":         stages,
+                    "stages":         [], # stages deprecated
                     "protect_branch": p_protect,
                     "owner":          username,
                 })
@@ -118,6 +128,10 @@ def render_projects():
                     except Exception as e:
                         st.warning(f"Branch protection request failed: {e}")
 
+                # Clear inputs from session state after success
+                for key in ["new_proj_name", "new_proj_repo", "new_proj_branch_sel", "new_proj_branch_text"]:
+                    if key in st.session_state:
+                        del st.session_state[key]
                 st.rerun()
 
             except _requests.HTTPError as e:
@@ -197,13 +211,30 @@ def _render_project_card(proj: dict, current_user: str):
         unsafe_allow_html=True,
     )
 
-    # pipeline stages row
-    if pipeline:
-        stage_cols = st.columns(len(pipeline))
-        for col, stage in zip(stage_cols, pipeline):
-            s_status = stage["status"]
-            s_color  = _STAGE_COLOR.get(s_status, "#9CA3AF")
-            s_icon   = _STAGE_ICON.get(s_status, "⏳")
+    # pipeline refresh button
+    col1, col2 = st.columns([8, 1])
+    with col2:
+        if st.button("🔄", key=f"refresh_pipe_{pid}", help="Refresh live GitLab pipeline"):
+            st.session_state[f"gitlab_pipe_{pid}"] = _api_get_gitlab_pipeline(pid)
+
+    live_pipe_data = st.session_state.get(f"gitlab_pipe_{pid}")
+    if live_pipe_data is None:
+        try:
+            live_pipe_data = _api_get_gitlab_pipeline(pid)
+            st.session_state[f"gitlab_pipe_{pid}"] = live_pipe_data
+        except Exception:
+            live_pipe_data = {"error": "Could not connect to backend"}
+            
+    if live_pipe_data and live_pipe_data.get("error"):
+        st.info(f"GitLab Pipeline Status: {live_pipe_data['error']}")
+    elif live_pipe_data and live_pipe_data.get("jobs"):
+        jobs = live_pipe_data["jobs"]
+        st.markdown("<div style='font-size:0.8rem;color:#8B85A0;margin-top:0.4rem;'><b>Live GitLab Pipeline Jobs</b></div>", unsafe_allow_html=True)
+        stage_cols = st.columns(len(jobs))
+        for col, job in zip(stage_cols, jobs):
+            s_status = job.get("status", "pending")
+            s_color = _STAGE_COLOR.get(s_status, "#9CA3AF") if s_status in _STAGE_COLOR else "#F59E0B"
+            s_icon = _STAGE_ICON.get(s_status, "⏳") if s_status in _STAGE_ICON else "⚡"
             with col:
                 st.markdown(
                     f"<div style='text-align:center;padding:7px 2px;"
@@ -211,11 +242,13 @@ def _render_project_card(proj: dict, current_user: str):
                     f"border-radius:9px;margin-top:0.3rem;'>"
                     f"<div style='font-size:0.95rem;'>{s_icon}</div>"
                     f"<div style='font-size:0.72rem;font-weight:700;"
-                    f"color:{s_color};'>{stage['name'].upper()}</div>"
+                    f"color:{s_color};'>{job.get('name', 'JOB').upper()}</div>"
                     f"<div style='font-size:0.62rem;color:#9CA3AF;'>{s_status}</div>"
                     f"</div>",
                     unsafe_allow_html=True,
                 )
+    else:
+        st.info("No GitLab pipeline found. Push a .gitlab-ci.yml file to trigger CI.")
 
     # issues
     for issue in issues:
@@ -257,7 +290,7 @@ def _render_project_card(proj: dict, current_user: str):
                 except Exception as e:
                     st.error(str(e))
 
-        # pipeline stage update
+        # manual stage update (deprecated)
         with cc_right:
             st.markdown(
                 "<div style='font-size:0.83rem;font-weight:700;color:#221C33;"

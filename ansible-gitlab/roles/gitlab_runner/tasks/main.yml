@@ -46,9 +46,107 @@
     --set gitlabUrl=http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}
     --set runnerToken={{ gitlab_runner_token }}
     --set rbac.create=true
+    --set envVars\[0\].name=HOME
+    --set envVars\[0\].value=/home/gitlab-runner
   when: runner_registration.status == 201
   register: helm_install
   changed_when: "'STATUS: deployed' in helm_install.stdout"
+
+- name: Configure Containerd insecure registry for Control Plane
+  block:
+    - name: Set containerd config_path on Control Plane
+      replace:
+        path: /etc/containerd/config.toml
+        regexp: "config_path = ''"
+        replace: "config_path = '/etc/containerd/certs.d'"
+
+    - name: Create registry certs directory on Control Plane
+      file:
+        path: "/etc/containerd/certs.d/{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}:{{ gitlab_registry_port }}"
+        state: directory
+        mode: '0755'
+
+    - name: Create registry hosts.toml on Control Plane
+      copy:
+        dest: "/etc/containerd/certs.d/{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}:{{ gitlab_registry_port }}/hosts.toml"
+        content: |
+          server = "http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}:{{ gitlab_registry_port }}"
+          
+          [host."http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}:{{ gitlab_registry_port }}"]
+            capabilities = ["pull", "resolve"]
+            skip_verify = true
+
+    - name: Restart containerd on Control Plane
+      systemd:
+        name: containerd
+        state: restarted
+
+- name: Create Kubernetes namespace myapp
+  command: kubectl create namespace myapp
+  register: myapp_ns_create
+  changed_when: myapp_ns_create.rc == 0
+  failed_when: myapp_ns_create.rc != 0 and 'already exists' not in myapp_ns_create.stderr
+
+- name: Create ImagePullSecret gitlab-registry-secret
+  command: >
+    kubectl create secret docker-registry gitlab-registry-secret
+    --docker-server={{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}:{{ gitlab_registry_port }}
+    --docker-username=root
+    --docker-password={{ gitlab_pipeline_token }}
+    -n myapp
+  register: registry_secret
+  changed_when: registry_secret.rc == 0
+  failed_when: registry_secret.rc != 0 and 'already exists' not in registry_secret.stderr
+
+- name: Patch default ServiceAccount with ImagePullSecret
+  command: >
+    kubectl patch serviceaccount default
+    -p '{"imagePullSecrets": [{"name": "gitlab-registry-secret"}]}'
+    -n myapp
+
+- name: Create gitlab-repo secret for ArgoCD authentication
+  command: >
+    kubectl create secret generic gitlab-repo
+    -n argocd
+    --from-literal=url=http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}/root/myapp.git
+    --from-literal=username=root
+    --from-literal=password={{ gitlab_pipeline_token }}
+  register: argocd_repo_secret
+  changed_when: argocd_repo_secret.rc == 0
+  failed_when: argocd_repo_secret.rc != 0 and 'already exists' not in argocd_repo_secret.stderr
+
+- name: Label gitlab-repo secret for ArgoCD
+  command: >
+    kubectl label secret gitlab-repo
+    argocd.argoproj.io/secret-type=repository
+    -n argocd
+    --overwrite
+
+- name: Create ArgoCD Application manifest for myapp
+  copy:
+    dest: /tmp/myapp-argocd-app.yaml
+    content: |
+      apiVersion: argoproj.io/v1alpha1
+      kind: Application
+      metadata:
+        name: myapp
+        namespace: argocd
+      spec:
+        project: default
+        source:
+          repoURL: http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}/root/myapp.git
+          targetRevision: HEAD
+          path: k8s
+        destination:
+          server: https://kubernetes.default.svc
+          namespace: default
+        syncPolicy:
+          automated:
+            prune: true
+            selfHeal: true
+
+- name: Apply ArgoCD Application for myapp
+  command: kubectl apply -f /tmp/myapp-argocd-app.yaml
 
 - name: Display GitLab access info
   debug:

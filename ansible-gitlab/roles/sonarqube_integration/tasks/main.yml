@@ -1,0 +1,80 @@
+---
+# Tasks for automating SonarQube token creation and GitLab integration
+
+- name: Check if SonarQube URL is defined and valid
+  assert:
+    that:
+      - sonarqube_url is defined
+      - sonarqube_admin_user is defined
+      - sonarqube_admin_password is defined
+    msg: "Please define sonarqube_url, sonarqube_admin_user, and sonarqube_admin_password in your group_vars or extra_vars."
+  ignore_errors: yes
+
+- name: Generate a new user token in SonarQube
+  uri:
+    url: "{{ sonarqube_url }}/api/user_tokens/generate"
+    method: POST
+    user: "{{ sonarqube_admin_user }}"
+    password: "{{ sonarqube_admin_password }}"
+    force_basic_auth: yes
+    body_format: form-urlencoded
+    body:
+      name: "gitlab-pipeline-token-{{ 100000 | random }}"
+    status_code: [200, 400] # 400 if token name already exists
+  register: sonar_token_response
+  delegate_to: localhost
+  ignore_errors: yes
+
+- name: Set SonarQube token fact
+  set_fact:
+    generated_sonar_token: "{{ sonar_token_response.json.token }}"
+  when: 
+    - sonar_token_response is defined
+    - sonar_token_response.json is defined
+    - "'token' in sonar_token_response.json"
+
+- name: Read GitLab Personal Access Token from controller
+  slurp:
+    src: /tmp/gitlab_pat_token.txt
+  register: gitlab_pat_slurp
+  delegate_to: localhost
+  ignore_errors: yes
+
+- name: Decode GitLab Token
+  set_fact:
+    gitlab_pat: "{{ gitlab_pat_slurp['content'] | b64decode | trim }}"
+  when: gitlab_pat_slurp is success
+
+- name: Add SONAR_TOKEN to GitLab Global CI/CD Variables
+  uri:
+    url: "http://{{ ansible_host }}/api/v4/admin/ci/variables"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_pat }}"
+    body_format: form-urlencoded
+    body:
+      key: "SONAR_TOKEN"
+      value: "{{ generated_sonar_token }}"
+      protected: "false"
+      masked: "true"
+    status_code: [201, 400] # 400 means it might already exist
+  when: 
+    - generated_sonar_token is defined
+    - gitlab_pat is defined
+  ignore_errors: yes
+
+- name: Add SONAR_HOST_URL to GitLab Global CI/CD Variables
+  uri:
+    url: "http://{{ ansible_host }}/api/v4/admin/ci/variables"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_pat }}"
+    body_format: form-urlencoded
+    body:
+      key: "SONAR_HOST_URL"
+      value: "{{ sonarqube_url }}"
+      protected: "false"
+      masked: "false"
+    status_code: [201, 400]
+  when: gitlab_pat is defined
+  ignore_errors: yes

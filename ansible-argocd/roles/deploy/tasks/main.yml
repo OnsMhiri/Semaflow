@@ -1,24 +1,34 @@
 ---
+- name: Check if ArgoCD is already installed
+  command: helm status {{ argocd_helm_release_name }} --namespace {{ argocd_namespace }}
+  register: argocd_installed
+  changed_when: false
+  ignore_errors: true
+
 - name: Add ArgoCD Helm repository
   command: helm repo add {{ argocd_helm_repo_name }} {{ argocd_helm_repo_url }}
   register: helm_repo_add
   changed_when: "'has been added' in helm_repo_add.stdout"
   failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+  when: argocd_installed.rc != 0
 
 - name: Update Helm repositories
   command: helm repo update
+  when: argocd_installed.rc != 0
 
 - name: Create argocd namespace
   command: kubectl create namespace {{ argocd_namespace }}
   register: ns_create
   changed_when: ns_create.rc == 0
   failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+  when: argocd_installed.rc != 0
 
 - name: Copy ArgoCD Helm values file
   template:
     src: argocd-values.yaml.j2
     dest: /tmp/argocd-values.yaml
     mode: "0644"
+  when: argocd_installed.rc != 0
 
 - name: Install ArgoCD via Helm
   command: >
@@ -28,6 +38,7 @@
     --namespace {{ argocd_namespace }}
   register: helm_install
   changed_when: "'STATUS: deployed' in helm_install.stdout"
+  when: argocd_installed.rc != 0
 
 - name: Wait for ArgoCD server pod to be running
   command: >
@@ -39,7 +50,8 @@
   delay: 10
   until: argocd_pod_status.stdout == "Running"
   changed_when: false
-  ignore_errors: yes
+  ignore_errors: yes  
+  when: argocd_installed.rc != 0
 
 - name: Patch argocd-server service to NodePort
   command: >
@@ -47,6 +59,7 @@
     -p '{"spec": {"type": "NodePort", "ports": [{"port": 443, "nodePort": {{ argocd_nodeport }}, "name": "https"}]}}'
   register: patch_svc
   changed_when: "'patched' in patch_svc.stdout"
+  when: argocd_installed.rc != 0
 
 - name: Get ArgoCD initial admin password
   shell: >
@@ -66,7 +79,7 @@
       - "============================================"
       - "ArgoCD is deployed!"
       - "============================================"
-      - "URL:      http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ argocd_nodeport }}"
+      - "<a href='http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ argocd_nodeport }}' target='_blank'><button style='background-color: #7C3AED; border: none; color: white; padding: 10px 20px; text-align: center; text-decoration: none; display: inline-block; font-size: 14px; margin: 4px 2px; cursor: pointer; border-radius: 8px;'>Open ArgoCD UI</button></a>"
       - "Username: admin"
       - "Password: {{ argocd_admin_password.stdout }}"
       - "============================================"

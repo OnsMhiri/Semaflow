@@ -9,7 +9,7 @@ import requests as _requests
 import streamlit as st
 
 from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card
-from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health
+from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health, get_tool_insights
 
 
 def _status_banner(comp):
@@ -39,7 +39,7 @@ def _status_banner(comp):
 
 
 def render_argocd():
-    page_header("ArgoCD", "GitOps continuous delivery", icon="🐙")
+    page_header("ArgoCD", "GitOps continuous delivery — automate application deployments directly from your Git repositories", icon="🐙")
 
     try:
         comp = get_component("argocd")
@@ -117,28 +117,26 @@ def render_argocd():
             st.session_state.argocd_target_node = selected_node
         small_spacer()
 
-    # ── component info ──────────────────────────────────────────────────────────
-    left, right = st.columns(2)
-    with left:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Component</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Name:</b> {comp['name']}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Folder:</b> <code>{comp['folder']}</code></div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Status:</b> {status}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Description:</b> {comp['description']}</div>"
-            "</div>", unsafe_allow_html=True)
-    with right:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Access</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;'><b>URL:</b> http://&lt;argocd-worker-ip&gt;</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;margin-top:8px;'>"
-            "Default admin password: <code>kubectl -n argocd get secret argocd-initial-admin-secret "
-            "-o jsonpath=\"{.data.password}\" | base64 -d</code></div>"
-            "</div>", unsafe_allow_html=True)
+    # ── Component Insights ─────────────────────────────────────────────────────
+    if status == "deployed":
+        st.markdown("### 📊 ArgoCD Applications")
+        if st.button("Refresh Insights 🔄", key="argo_refresh"):
+            st.session_state["argo_insights"] = None
+        
+        if "argo_insights" not in st.session_state or st.session_state["argo_insights"] is None:
+            with st.spinner("Fetching live application data..."):
+                try:
+                    st.session_state["argo_insights"] = get_tool_insights("argocd")
+                except Exception as exc:
+                    st.session_state["argo_insights"] = {"error": str(exc)}
+                    
+        insights = st.session_state.get("argo_insights", {})
+        if "error" in insights:
+            st.error(f"Could not load insights: {insights['error']}")
+        elif "applications" in insights and insights["applications"]:
+            st.dataframe(insights["applications"], use_container_width=True)
+        else:
+            st.info("No ArgoCD applications found or ArgoCD API not accessible.")
 
     large_spacer()
 

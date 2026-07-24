@@ -9,7 +9,7 @@ import requests as _requests
 import streamlit as st
 
 from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card
-from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health
+from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health, get_tool_insights
 
 
 def _status_banner(comp):
@@ -39,7 +39,7 @@ def _status_banner(comp):
 
 
 def render_sonarqube():
-    page_header("SonarQube", "Code quality and security analysis", icon="🧪")
+    page_header("SonarQube", "Code quality and security analysis — automatically detect bugs, vulnerabilities, and code smells", icon="🧪")
 
     try:
         comp = get_component("sonarqube")
@@ -117,27 +117,27 @@ def render_sonarqube():
             st.session_state.sonarqube_target_node = selected_node
         small_spacer()
 
-    left, right = st.columns(2)
-    with left:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Component</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Name:</b> {comp['name']}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Folder:</b> <code>{comp['folder']}</code></div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Status:</b> {status}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Description:</b> {comp['description']}</div>"
-            "</div>", unsafe_allow_html=True)
-    with right:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Access</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;'>"
-            "<b>URL:</b> http://&lt;sonarqube-worker-ip&gt;:9000</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;margin-top:6px;'>"
-            "Default login: <b>admin / admin</b> (change on first login)</div>"
-            "</div>", unsafe_allow_html=True)
+    # ── Component Insights ─────────────────────────────────────────────────────
+    if status == "deployed":
+        st.markdown("### 📊 SonarQube Insights")
+        if st.button("Refresh Insights 🔄", key="sonar_refresh"):
+            st.session_state["sonar_insights"] = None
+        
+        if "sonar_insights" not in st.session_state or st.session_state["sonar_insights"] is None:
+            with st.spinner("Fetching live SonarQube data..."):
+                try:
+                    st.session_state["sonar_insights"] = get_tool_insights("sonarqube")
+                except Exception as exc:
+                    st.session_state["sonar_insights"] = {"error": str(exc)}
+                    
+        insights = st.session_state.get("sonar_insights", {})
+        if "error" in insights:
+            st.error(f"Could not load insights: {insights['error']}")
+        elif "projects" in insights and insights["projects"]:
+            st.metric("Total Projects", insights.get("total", len(insights["projects"])))
+            st.dataframe(insights["projects"], use_container_width=True)
+        else:
+            st.info("No SonarQube projects found or SonarQube API not accessible.")
 
     large_spacer()
 

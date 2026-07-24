@@ -28,6 +28,7 @@ from .services.inventory_service import InventoryService
 from .services.job_manager import JobManager
 from .services.state_service import StateService
 from .services.health_service import HealthService
+from .services.insights_service import InsightsService
 
 APP_ROOT = Path(__file__).resolve().parents[2]
 
@@ -47,6 +48,7 @@ ansible_service = AnsibleService(APP_ROOT, job_manager)
 state_service = StateService(APP_ROOT)
 inventory_service = InventoryService(APP_ROOT)
 health_service = HealthService(inventory_service)
+insights_service = InsightsService(inventory_service)
 
 
 def _job_to_summary(job, owner: str = "") -> JobSummary:
@@ -241,6 +243,109 @@ def deploy_component(component: DeploymentComponent, owner: str = Query(default=
 
     job = job_manager.get_job(job_id)
     return _job_to_summary(job, owner)
+
+
+@app.post("/deploy/reset")
+def reset_all(owner: str = Query(default="")) -> dict:
+    if not owner:
+        raise HTTPException(status_code=400, detail="Owner is required")
+        
+    try:
+        # Trigger the reset ansible playbook in the background to wipe the VMs
+        ansible_service.trigger_deploy("reset")
+        
+        # Reset the backend state to zeros (removes all components for this owner)
+        state_service.reset_user_components(owner)
+        
+        return {"status": "success", "message": "Platform reset initiated"}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+@app.get("/credentials/{component}")
+def get_credentials(component: str) -> dict:
+    """Fetch auto-generated credentials and UI access URL for a deployed component."""
+    from .services.insights_service import InsightsService
+    from .services.gitlab_service import _gitlab_host_from_inventory
+    import subprocess
+    
+    ins = InsightsService(inventory_service)
+    try:
+        cp_ip, ssh_user, ssh_key = ins._get_ssh_params()
+    except Exception:
+        return {"error": "Cannot resolve control plane IP"}
+        
+    inv = inventory_service.read_inventory()
+    
+    def ssh_cp(cmd: str) -> tuple[int, str]:
+        return ins._ssh(cmd)
+        
+    if component == "gitlab":
+        gl_ip = _gitlab_host_from_inventory(APP_ROOT)
+        if not gl_ip:
+            return {"error": "GitLab IP not found"}
+            
+        url = f"http://{gl_ip}"
+        
+        # Fetch root password
+        res = subprocess.run(
+            ["ssh", "-i", str(ssh_key).replace("~", str(Path.home())), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", f"{ssh_user}@{gl_ip}", "cat /etc/gitlab/initial_root_password | grep Password: | awk '{print $2}'"],
+            capture_output=True, text=True, timeout=10
+        )
+        rc, out = res.returncode, res.stdout.strip()
+        
+        root_pass = out if rc == 0 and out else "Password may have expired (check /etc/gitlab/initial_root_password manually)"
+        
+        # Fetch PAT
+        res_pat = subprocess.run(
+            ["ssh", "-i", str(ssh_key).replace("~", str(Path.home())), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", f"{ssh_user}@{gl_ip}", "cat /tmp/gitlab_pat_token.txt"],
+            capture_output=True, text=True, timeout=10
+        )
+        rc_pat, pat = res_pat.returncode, res_pat.stdout.strip()
+        
+        return {
+            "url": url,
+            "username": "root",
+            "password": root_pass,
+            "token_name": "pipeline-token (PAT)",
+            "token": pat if rc_pat == 0 else "Not found"
+        }
+        
+    elif component == "argocd":
+        rc, np = ssh_cp("KUBECONFIG=~/.kube/config kubectl get svc argocd-server -n argocd -o jsonpath='{.spec.ports[0].nodePort}'")
+        if rc != 0: return {"error": "Failed to get ArgoCD NodePort"}
+        
+        rc, pwd = ssh_cp("KUBECONFIG=~/.kube/config kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d")
+        return {
+            "url": f"https://{cp_ip}:{np}",
+            "username": "admin",
+            "password": pwd if rc == 0 else "Unknown",
+        }
+        
+    elif component == "sonarqube":
+        rc, np = ssh_cp("KUBECONFIG=~/.kube/config kubectl get svc sonarqube-sonarqube -n sonarqube -o jsonpath='{.spec.ports[0].nodePort}'")
+        return {
+            "url": f"http://{cp_ip}:{np}" if rc == 0 else f"http://{cp_ip}:<nodeport>",
+            "username": "admin",
+            "password": "admin (requires change on first login)",
+        }
+        
+    elif component == "monitoring":
+        rc, np = ssh_cp("KUBECONFIG=~/.kube/config kubectl get svc monitoring-grafana -n monitoring -o jsonpath='{.spec.ports[?(@.name==\"http-web\")].nodePort}'")
+        return {
+            "url": f"http://{cp_ip}:{np}" if rc == 0 else f"http://{cp_ip}:<nodeport>",
+            "username": "admin",
+            "password": "prom-operator",
+        }
+        
+    elif component == "longhorn":
+        rc, np = ssh_cp("KUBECONFIG=~/.kube/config kubectl get svc longhorn-frontend -n longhorn-system -o jsonpath='{.spec.ports[0].nodePort}'")
+        return {
+            "url": f"http://{cp_ip}:{np}" if rc == 0 else f"http://{cp_ip}:<nodeport>",
+            "username": "None (No auth configured)",
+            "password": "N/A",
+        }
+        
+    return {"error": "Unknown component"}
 
 
 # ---------------------------------------------------------------------------
@@ -633,6 +738,26 @@ def verify_health(component: str, owner: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Insights
+# ---------------------------------------------------------------------------
+
+@app.get("/insights/{component}")
+def get_insights(component: str) -> dict:
+    if component == "longhorn":
+        return insights_service.get_longhorn_insights()
+    elif component == "argocd":
+        return insights_service.get_argocd_insights()
+    elif component == "sonarqube":
+        return insights_service.get_sonarqube_insights()
+    elif component == "gitlab":
+        return insights_service.get_gitlab_insights()
+    elif component == "monitoring":
+        return insights_service.get_monitoring_insights()
+    else:
+        raise HTTPException(status_code=400, detail=f"Unknown component for insights: {component}")
+
+
+# ---------------------------------------------------------------------------
 # Projects & pipeline — stage updates + branch protection
 # ---------------------------------------------------------------------------
 
@@ -701,6 +826,8 @@ def protect_branch(project_id: str) -> dict:
             )
             # 409 = already protected — treat as success
             if r.status_code not in (201, 409):
+                if r.status_code == 404:
+                    return {"protected": project.branch_protected, "branch": branch, "error": "Branch does not exist. Please push your initial code first."}
                 r.raise_for_status()
         else:
             r = _req.delete(
@@ -715,6 +842,79 @@ def protect_branch(project_id: str) -> dict:
     # persist new protection state
     state_service.set_branch_protection(project_id, protect)
     return {"protected": protect, "branch": branch, "error": None}
+
+
+@app.get("/projects/{project_id}/gitlab-pipelines")
+def get_gitlab_pipeline(project_id: str) -> dict:
+    from .services.gitlab_service import _read_pat, _gitlab_host_from_inventory
+    import requests as _req
+
+    try:
+        project = state_service.get_project(project_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    pat = _read_pat()
+    if not pat:
+        return {"pipeline": None, "jobs": [], "error": "GitLab PAT not found"}
+
+    host = _gitlab_host_from_inventory(APP_ROOT)
+    if not host:
+        return {"pipeline": None, "jobs": [], "error": "Cannot resolve GitLab host"}
+
+    api = f"http://{host}/api/v4"
+    headers = {"PRIVATE-TOKEN": pat}
+
+    try:
+        search_name = project.repo_url.rstrip("/").split("/")[-1].removesuffix(".git")
+        r = _req.get(f"{api}/projects", params={"search": search_name}, headers=headers, timeout=10)
+        r.raise_for_status()
+        gl_projects = r.json()
+        if not gl_projects:
+            return {"pipeline": None, "jobs": [], "error": f"Project '{search_name}' not found"}
+        gl_pid = gl_projects[0]["id"]
+
+        r_pipes = _req.get(f"{api}/projects/{gl_pid}/pipelines", headers=headers, params={"per_page": 1})
+        if r_pipes.status_code == 200 and r_pipes.json():
+            latest_pipe = r_pipes.json()[0]
+            pipe_id = latest_pipe["id"]
+            r_jobs = _req.get(f"{api}/projects/{gl_pid}/pipelines/{pipe_id}/jobs", headers=headers)
+            jobs = r_jobs.json() if r_jobs.status_code == 200 else []
+            return {"pipeline": latest_pipe, "jobs": jobs, "error": None}
+        else:
+            return {"pipeline": None, "jobs": [], "error": None}
+    except Exception as exc:
+        return {"pipeline": None, "jobs": [], "error": str(exc)}
+
+
+@app.get("/gitlab/branches")
+def get_gitlab_branches(repo_url: str) -> list[str]:
+    """Fetch branches for a given GitLab repository URL."""
+    from .services.gitlab_service import _read_pat, _gitlab_host_from_inventory
+    import requests as _req
+
+    pat = _read_pat()
+    host = _gitlab_host_from_inventory(APP_ROOT)
+    if not pat or not host:
+        return []
+
+    api = f"http://{host}/api/v4"
+    headers = {"PRIVATE-TOKEN": pat}
+    search_name = repo_url.rstrip("/").split("/")[-1].removesuffix(".git")
+
+    try:
+        r = _req.get(f"{api}/projects", params={"search": search_name}, headers=headers, timeout=5)
+        r.raise_for_status()
+        gl_projects = r.json()
+        if not gl_projects:
+            return []
+        gl_pid = gl_projects[0]["id"]
+
+        r_branches = _req.get(f"{api}/projects/{gl_pid}/repository/branches", headers=headers, timeout=5)
+        r_branches.raise_for_status()
+        return [b["name"] for b in r_branches.json()]
+    except Exception:
+        return []
 
 
 # ---------------------------------------------------------------------------

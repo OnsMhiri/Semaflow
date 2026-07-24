@@ -9,7 +9,7 @@ import requests as _requests
 import streamlit as st
 
 from components import page_header, status_badge, console_logs, large_spacer, alert_card, small_spacer
-from utils.api_client import deploy_component, get_component, get_job_logs, get_gate_status, verify_health
+from utils.api_client import deploy_component, get_component, get_job_logs, get_gate_status, verify_health, get_tool_insights
 
 
 def _status_banner(comp):
@@ -39,7 +39,7 @@ def _status_banner(comp):
 
 
 def render_longhorn():
-    page_header("Longhorn", "Distributed block storage", icon="💾")
+    page_header("Longhorn", "Distributed block storage — provision highly available persistent volumes for your Kubernetes applications", icon="💾")
 
     try:
         comp = get_component("longhorn")
@@ -109,29 +109,26 @@ def render_longhorn():
             else:
                 st.error(f"❌ Health check failed: {verify_res.get('error', 'Unknown error')}")
 
-    # ── component info ─────────────────────────────────────────────────────────
-    left, right = st.columns(2)
-    with left:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Component</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Name:</b> {comp['name']}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Folder:</b> <code>{comp['folder']}</code></div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Status:</b> {status}</div>"
-            f"<div style='font-size:0.85rem;color:#5A5278;'><b>Description:</b> {comp['description']}</div>"
-            "</div>", unsafe_allow_html=True)
-    with right:
-        st.markdown(
-            "<div style='background:#fff;border:1px solid #E0D8F5;border-radius:14px;"
-            "padding:1.2rem 1.4rem;'>"
-            "<div style='font-weight:700;color:#221C33;margin-bottom:0.8rem;'>Access</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;'>"
-            "<b>UI:</b> <code>kubectl port-forward -n longhorn-system svc/longhorn-frontend 8080:80</code>"
-            "</div>"
-            "<div style='font-size:0.85rem;color:#5A5278;margin-top:6px;'>"
-            "Then open <code>http://localhost:8080</code></div>"
-            "</div>", unsafe_allow_html=True)
+    # ── Component Insights ─────────────────────────────────────────────────────
+    if status == "deployed":
+        st.markdown("### 📊 Longhorn Volumes (PVCs)")
+        if st.button("Refresh Insights 🔄", key="lh_refresh"):
+            st.session_state["lh_insights"] = None
+        
+        if "lh_insights" not in st.session_state or st.session_state["lh_insights"] is None:
+            with st.spinner("Fetching live volume data..."):
+                try:
+                    st.session_state["lh_insights"] = get_tool_insights("longhorn")
+                except Exception as exc:
+                    st.session_state["lh_insights"] = {"error": str(exc)}
+                    
+        insights = st.session_state.get("lh_insights", {})
+        if "error" in insights:
+            st.error(f"Could not load insights: {insights['error']}")
+        elif "volumes" in insights and insights["volumes"]:
+            st.dataframe(insights["volumes"], use_container_width=True)
+        else:
+            st.info("No Longhorn volumes found or Longhorn API not accessible.")
 
     large_spacer()
 

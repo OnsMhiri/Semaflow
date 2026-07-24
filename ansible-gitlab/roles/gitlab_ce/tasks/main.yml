@@ -20,16 +20,24 @@
     state: present
     update_cache: yes
 
+- name: Check if GitLab CE is already installed
+  command: dpkg -l gitlab-ce
+  register: gitlab_installed
+  changed_when: false
+  ignore_errors: true
+
 - name: Download GitLab repository script
   get_url:
     url: https://packages.gitlab.com/install/repositories/gitlab/gitlab-ce/script.deb.sh
     dest: /tmp/gitlab_script.deb.sh
     mode: '0700'
+  when: gitlab_installed.rc != 0
 
 - name: Execute GitLab repository script
   command: bash /tmp/gitlab_script.deb.sh
   args:
     creates: /etc/apt/sources.list.d/gitlab_gitlab-ce.list
+  when: gitlab_installed.rc != 0
 
 - name: Install GitLab CE
   apt:
@@ -37,6 +45,7 @@
     state: present
   environment:
     EXTERNAL_URL: "http://{{ ansible_host }}"
+  when: gitlab_installed.rc != 0
 
 - name: Verify GitLab services
   command: gitlab-ctl status
@@ -122,3 +131,63 @@
     src: /etc/gitlab/ansible_token.txt
     dest: /tmp/gitlab_pat_token.txt
     flat: yes
+
+- name: Read GitLab PAT on node
+  slurp:
+    src: /etc/gitlab/ansible_token.txt
+  register: gitlab_pat_slurp
+
+- name: Add PIPELINE_TOKEN to GitLab Global CI/CD Variables
+  uri:
+    url: "http://{{ ansible_host }}/api/v4/admin/ci/variables"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_pat_slurp['content'] | b64decode | trim }}"
+    body_format: form-urlencoded
+    body:
+      key: "PIPELINE_TOKEN"
+      value: "{{ gitlab_pat_slurp['content'] | b64decode | trim }}"
+      protected: "false"
+      masked: "true"
+    status_code: [201, 400]
+  ignore_errors: yes
+
+- name: Configure Containerd insecure registry for GitLab node
+  block:
+    - name: Set containerd config_path
+      replace:
+        path: /etc/containerd/config.toml
+        regexp: "config_path = ''"
+        replace: "config_path = '/etc/containerd/certs.d'"
+
+    - name: Create registry certs directory
+      file:
+        path: "/etc/containerd/certs.d/{{ ansible_host }}:{{ gitlab_registry_port }}"
+        state: directory
+        mode: '0755'
+
+    - name: Create registry hosts.toml
+      copy:
+        dest: "/etc/containerd/certs.d/{{ ansible_host }}:{{ gitlab_registry_port }}/hosts.toml"
+        content: |
+          server = "http://{{ ansible_host }}:{{ gitlab_registry_port }}"
+          
+          [host."http://{{ ansible_host }}:{{ gitlab_registry_port }}"]
+            capabilities = ["pull", "resolve"]
+            skip_verify = true
+
+    - name: Restart containerd
+      systemd:
+        name: containerd
+        state: restarted
+
+- name: Display GitLab access info
+  debug:
+    msg:
+      - "============================================"
+      - "GitLab CE is deployed!"
+      - "============================================"
+      - "<a href='http://{{ ansible_host }}' target='_blank'><button style='background-color: #7C3AED; border: none; color: white; padding: 10px 20px; text-align: center; text-decoration: none; display: inline-block; font-size: 14px; margin: 4px 2px; cursor: pointer; border-radius: 8px;'>Open GitLab UI</button></a>"
+      - "Username: root"
+      - "Password: {{ gitlab_root_password }}"
+      - "============================================"

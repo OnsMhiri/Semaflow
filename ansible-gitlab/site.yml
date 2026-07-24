@@ -6,6 +6,8 @@
   become: yes
   roles:
     - gitlab_ce
+    - sonarqube_integration
+    - argocd_integration
 
 - name: Install GitLab Runner via Helm
   hosts: control_plane

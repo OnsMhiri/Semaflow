@@ -248,7 +248,7 @@ def _render_nodes():
 def render_cluster():
     page_header(
         "Kubernetes Cluster",
-        "Provision — bootstrap → kubernetes",
+        "Your container orchestration engine — deploy and manage your cluster control plane and worker nodes",
         icon="☸️",
     )
 

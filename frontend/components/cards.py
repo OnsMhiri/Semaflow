@@ -125,3 +125,24 @@ def data_grid_card(title: str, dataframe) -> None:
     """
     st.markdown(f'<div class="sf-card-title">{title}</div>', unsafe_allow_html=True)
     st.dataframe(dataframe, use_container_width=True, hide_index=True)
+
+
+def credentials_card(creds: dict) -> None:
+    """
+    Display a credentials card with UI link and access tokens.
+    """
+    if "error" in creds:
+        alert_card("Credentials Unavailable", creds["error"])
+        return
+
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.link_button(f"🌐 Open UI: {creds.get('url')}", creds.get("url"), type="primary", use_container_width=True)
+    
+    items = [
+        ("Username", creds.get("username", "")),
+        ("Password", creds.get("password", ""))
+    ]
+    if "token" in creds:
+        items.append((creds.get("token_name", "Token"), creds.get("token", "")))
+        
+    info_card("🔑 Access Credentials", items, accent=True)

@@ -317,3 +317,39 @@ def get_gate_status(owner: str = "") -> dict:
     resp = requests.get(_url("/health/gates"), params=params, timeout=15)
     resp.raise_for_status()
     return resp.json()
+
+def get_tool_insights(component: str) -> dict:
+    """
+    GET /insights/{component}
+    Returns detailed tool insights fetched via SSH from the cluster.
+    """
+    resp = requests.get(_url(f"/insights/{component}"), timeout=30)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_gitlab_pipeline(project_id: str) -> dict:
+    """GET /projects/{project_id}/gitlab-pipelines — fetches live pipeline jobs."""
+    resp = requests.get(_url(f"/projects/{project_id}/gitlab-pipelines"), timeout=15)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_gitlab_branches(repo_url: str) -> list[str]:
+    """GET /gitlab/branches?repo_url=... — fetches branches for a repo."""
+    try:
+        resp = requests.get(_url("/gitlab/branches"), params={"repo_url": repo_url}, timeout=5)
+        resp.raise_for_status()
+        return resp.json()
+    except Exception:
+        return []
+
+
+def get_tool_credentials(component: str) -> dict:
+    """GET /credentials/{component} — fetches auto-generated credentials and UI access URL."""
+    try:
+        resp = requests.get(_url(f"/credentials/{component}"), timeout=10)
+        resp.raise_for_status()
+        return resp.json()
+    except Exception as e:
+        return {"error": str(e)}
