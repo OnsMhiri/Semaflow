@@ -16,38 +16,44 @@
   when: not kubeadm_admin_conf.stat.exists
   register: kubeadm_init_result
 
-- name: Create .kube directory
+- name: Get all users with home directories
+  shell: "getent passwd | awk -F: '$6 ~ /^\/home/ {print $1}'"
+  register: home_users
+  changed_when: false
+
+- name: Create .kube directory for all home users
   file:
-    path: "{{ ansible_env.HOME }}/.kube"
+    path: "/home/{{ item }}/.kube"
     state: directory
     mode: "0755"
+    owner: "{{ item }}"
+    group: "{{ item }}"
+  loop: "{{ home_users.stdout_lines }}"
+  ignore_errors: yes
 
-- name: Copy admin.conf to user kubeconfig
+- name: Copy admin.conf to all home users
   copy:
     src: /etc/kubernetes/admin.conf
-    dest: "{{ ansible_env.HOME }}/.kube/config"
+    dest: "/home/{{ item }}/.kube/config"
     remote_src: yes
-    owner: "{{ ansible_env.USER | default('root') }}"
+    owner: "{{ item }}"
+    group: "{{ item }}"
     mode: "0600"
+  loop: "{{ home_users.stdout_lines }}"
+  ignore_errors: yes
 
-- name: Create .kube directory for SSH user
-  file:
-    path: "~{{ ansible_user }}/.kube"
-    state: directory
-    mode: "0755"
-    owner: "{{ ansible_user }}"
-    group: "{{ ansible_user }}"
-  when: ansible_user is defined and ansible_user != 'root'
-
-- name: Copy admin.conf to SSH user kubeconfig
-  copy:
-    src: /etc/kubernetes/admin.conf
-    dest: "~{{ ansible_user }}/.kube/config"
-    remote_src: yes
-    owner: "{{ ansible_user }}"
-    group: "{{ ansible_user }}"
-    mode: "0600"
-  when: ansible_user is defined and ansible_user != 'root'
+- name: Add kubectl completion to bash profile (uses ~/.kube/config by default)
+  blockinfile:
+    path: /etc/bash.bashrc
+    block: |
+      # Kubernetes configuration
+      # kubectl completion
+      if command -v kubectl >/dev/null 2>&1; then
+        source <(kubectl completion bash)
+        alias k=kubectl
+        complete -F __start_kubectl k
+      fi
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - Kubernetes"
 
 - name: Generate kubeadm join command
   command: kubeadm token create --print-join-command

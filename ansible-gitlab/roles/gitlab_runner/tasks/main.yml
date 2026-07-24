@@ -52,6 +52,27 @@
   register: helm_install
   changed_when: "'STATUS: deployed' in helm_install.stdout"
 
+- name: Wait for GitLab Runner pods to be Running
+  command: >
+    kubectl get pods -n {{ gitlab_runner_namespace }}
+    --no-headers
+    -o custom-columns='NAME:.metadata.name,STATUS:.status.phase'
+  register: runner_pods_status
+  retries: 60
+  delay: 10
+  until: >
+    (runner_pods_status.stdout_lines | length > 0)
+    and (runner_pods_status.stdout_lines | select('search', 'Running') | list | length == (runner_pods_status.stdout_lines | length))
+    and (runner_pods_status.stdout_lines | select('search', 'Pending') | list | length == 0)
+    and (runner_pods_status.stdout_lines | select('search', 'CrashLoopBackOff') | list | length == 0)
+    and (runner_pods_status.stdout_lines | select('search', 'Error') | list | length == 0)
+    and (runner_pods_status.stdout_lines | select('search', 'Init:') | list | length == 0)
+    and (runner_pods_status.stdout_lines | select('search', 'Terminating') | list | length == 0)
+    and (runner_pods_status.stdout_lines | select('search', 'ImagePullBackOff') | list | length == 0)
+    and (runner_pods_status.stdout_lines | select('search', 'ErrImagePull') | list | length == 0)
+  changed_when: false
+
+
 - name: Configure Containerd insecure registry for Control Plane
   block:
     - name: Set containerd config_path on Control Plane
