@@ -1,0 +1,64 @@
+---
+# GitLab Runner Helm values template
+gitlabUrl: http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}
+runnerToken: {{ gitlab_runner_token }}
+
+# Runner configuration
+runners:
+  config: |
+    [[runners]]
+      name = "{{ gitlab_runner_description }}"
+      url = "http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}"
+      token = "{{ gitlab_runner_token }}"
+      executor = "kubernetes"
+      [runners.kubernetes]
+        namespace = "{{ gitlab_runner_namespace }}"
+        image = "ubuntu:20.04"
+        privileged = false
+        cpu_limit = "1"
+        cpu_request = "500m"
+        memory_limit = "1Gi"
+        memory_request = "512Mi"
+        service_cpu_limit = "200m"
+        service_cpu_request = "100m"
+        service_memory_limit = "256Mi"
+        service_memory_request = "128Mi"
+        helper_cpu_limit = "200m"
+        helper_cpu_request = "100m"
+        helper_memory_limit = "256Mi"
+        helper_memory_request = "128Mi"
+        pull_policy = "if-not-present"
+        # Fix container initialization and permission issues
+        [[runners.kubernetes.volumes.empty_dir]]
+          name = "docker-certs"
+          mount_path = "/certs/client"
+          medium = "Memory"
+
+# RBAC configuration
+rbac:
+  create: true
+
+# Pod Security Context - Fixed values
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 999
+  fsGroup: 999
+
+# Security Context - Fixed values
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  runAsNonRoot: true
+  runAsUser: 999
+  capabilities:
+    drop:
+      - ALL
+
+# Resource limits for the runner pod itself  
+resources:
+  limits:
+    memory: 256Mi
+    cpu: 200m
+  requests:
+    memory: 128Mi
+    cpu: 100m
