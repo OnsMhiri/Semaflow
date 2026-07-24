@@ -45,6 +45,10 @@
     enabled: no
   ignore_errors: yes
 
+- name: Unhold kubelet, kubeadm, kubectl packages
+  command: apt-mark unhold kubelet kubeadm kubectl
+  ignore_errors: yes
+
 - name: Purge kubelet, kubeadm, kubectl packages
   apt:
     name:

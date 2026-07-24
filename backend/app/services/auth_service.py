@@ -84,6 +84,7 @@ def create_user(username: str, email: str, full_name: str, password: str) -> dic
     """
     Insert a new user. Raises ValueError on duplicate username or email.
     Returns the created user dict (no password_hash).
+    Initializes user's component state with clean defaults.
     """
     hashed = hash_password(password)
     try:
@@ -99,6 +100,28 @@ def create_user(username: str, email: str, full_name: str, password: str) -> dic
                 )
                 row = cur.fetchone()
             conn.commit()
-        return dict(row)
+        
+        user_data = dict(row)
+        
+        # Initialize clean component state for new user
+        _initialize_user_state(username)
+        
+        return user_data
     except psycopg2.errors.UniqueViolation as exc:
         raise ValueError(str(exc)) from exc
+
+
+def _initialize_user_state(username: str) -> None:
+    """
+    Initialize a clean component state for a new user.
+    This ensures each user starts with zero deployments.
+    """
+    from pathlib import Path
+    from ..services.state_service import StateService
+    
+    # Get repo root (go up from backend/app/services to project root)
+    repo_root = Path(__file__).resolve().parents[3]
+    state_service = StateService(repo_root)
+    
+    # Ensure user has all default components in 'remaining' state
+    state_service._ensure_user_components(username)

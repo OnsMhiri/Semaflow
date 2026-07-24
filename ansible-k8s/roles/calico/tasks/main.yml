@@ -4,14 +4,14 @@
 - name: Apply Calico manifest
   command: kubectl apply -f {{ calico_manifest_url }}
   environment:
-    KUBECONFIG: "{{ ansible_env.HOME }}/.kube/config"
+    KUBECONFIG: /etc/kubernetes/admin.conf
   register: calico_apply
   changed_when: "'unchanged' not in calico_apply.stdout"
 
 - name: Get node status
   command: kubectl get nodes
   environment:
-    KUBECONFIG: "{{ ansible_env.HOME }}/.kube/config"
+    KUBECONFIG: /etc/kubernetes/admin.conf
   register: get_nodes
   changed_when: false
 

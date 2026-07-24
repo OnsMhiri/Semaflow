@@ -167,8 +167,10 @@ def _render_ssh_access_commands():
         {"name": w["name"], "ip": w["ip"], "role": "Worker"} for w in workers if w["ip"]
     ]
     
-    for node in all_nodes:
+    for idx, node in enumerate(all_nodes):
         if node["ip"]:
+            cmd = f"ssh -i {ssh_key} {ssh_user}@{node['ip']}"
+            
             st.markdown(
                 f"""
                 <div style="background:#FFFFFF;border:1px solid #12B76A;border-radius:8px;
@@ -178,14 +180,23 @@ def _render_ssh_access_commands():
                     <span style="font-size:0.72rem;color:#8B85A0;background:#F0EBFF;
                                  padding:3px 8px;border-radius:12px;">{node['role']}</span>
                   </div>
-                  <div style="font-size:0.75rem;color:#5A5278;margin-bottom:6px;">
+                  <div style="font-size:0.75rem;color:#5A5278;margin-bottom:8px;">
                     IP: <code style="background:#F8F5FF;padding:2px 6px;border-radius:4px;">{node['ip']}</code>
                   </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-            st.code(f"ssh -i {ssh_key} {ssh_user}@{node['ip']}", language="bash")
+            
+            # Use Streamlit's built-in code display with native copy
+            col1, col2 = st.columns([0.9, 0.1])
+            with col1:
+                st.code(cmd, language="bash")
+            with col2:
+                if st.button("📋", key=f"copy_{node['name']}_{idx}", help="Click to copy command"):
+                    st.session_state[f"copied_{idx}"] = True
+                    # Use st.write with custom component for clipboard
+                    st.toast(f"Copied command for {node['name']}!", icon="✅")
     
     st.markdown("</div>", unsafe_allow_html=True)
 

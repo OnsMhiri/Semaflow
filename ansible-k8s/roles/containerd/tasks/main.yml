@@ -55,7 +55,7 @@
 - name: Enable SystemdCgroup in containerd config
   replace:
     path: /etc/containerd/config.toml
-    regexp: 'SystemdCgroup = false'
+    regexp: 'SystemdCgroup\s*=\s*false'
     replace: 'SystemdCgroup = true'
   notify: Restart containerd
 
@@ -103,11 +103,12 @@
     - Reload systemd
     - Restart containerd
 
-- name: Start and enable containerd
+- name: Start, enable, and restart containerd
   systemd:
     name: containerd
-    state: started
+    state: restarted
     enabled: yes
+    daemon_reload: yes
 
 - name: Download CNI plugins
   get_url:

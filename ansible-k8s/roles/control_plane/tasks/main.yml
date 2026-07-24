@@ -17,9 +17,22 @@
   register: kubeadm_init_result
 
 - name: Get all users with home directories
-  shell: "getent passwd | awk -F: '$6 ~ /^\/home/ {print $1}'"
+  shell: "getent passwd | awk -F: '$6 ~ \"^/home\" {print $1}'"
   register: home_users
   changed_when: false
+
+- name: Create .kube directory for root
+  file:
+    path: /root/.kube
+    state: directory
+    mode: "0755"
+
+- name: Copy admin.conf to root .kube
+  copy:
+    src: /etc/kubernetes/admin.conf
+    dest: /root/.kube/config
+    remote_src: yes
+    mode: "0600"
 
 - name: Create .kube directory for all home users
   file:

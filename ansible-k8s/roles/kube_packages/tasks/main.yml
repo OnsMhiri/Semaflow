@@ -45,8 +45,7 @@
     - kubeadm
     - kubectl
 
-- name: Start and enable kubelet
+- name: Enable kubelet service (started automatically by kubeadm init/join)
   systemd:
     name: kubelet
-    state: started
     enabled: yes

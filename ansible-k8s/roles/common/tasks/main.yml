@@ -40,7 +40,7 @@
 
 - name: Disable swap immediately
   command: swapoff -a
-  when: ansible_swaptotal_mb > 0
+  ignore_errors: yes
 
 - name: Comment out swap entries in /etc/fstab
   replace:

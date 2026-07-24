@@ -39,11 +39,19 @@
     path: /etc/apt/trusted.gpg.d/gitlab_gitlab-ce.gpg
     state: absent
 
+- name: Stop and disable gitlab-runsvdir service
+  systemd:
+    name: gitlab-runsvdir
+    state: stopped
+    enabled: no
+  ignore_errors: yes
+
 - name: Remove the PAT token file left on the controller
   file:
     path: /tmp/gitlab_pat_token.txt
     state: absent
   delegate_to: localhost
+  become: no
   ignore_errors: yes
 
 - name: Update apt cache after GitLab removal

@@ -31,7 +31,7 @@ from utils.api_client import (
 # ── constants ─────────────────────────────────────────────────────────────────
 
 _STEP_ICONS = {"queued": "○", "running": "●", "success": "●", "failed": "●"}
-_STEP_LABELS = {"bootstrap": "Bootstrap", "k8s": "Kubernetes"}
+_STEP_LABELS = {"k8s": "Kubernetes Cluster"}
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -386,11 +386,12 @@ def render_cluster():
                     "<div style='background:#FFF;border:1px solid #E0D8F5;border-radius:14px;"
                     "padding:1.2rem 1.4rem 1rem;margin-bottom:1rem;'>"
                     "<div style='font-weight:700;font-size:0.95rem;color:#221C33;"
-                    "margin-bottom:0.8rem;'>Workflow Steps</div>",
+                    "margin-bottom:0.8rem;'>Deployment Status</div>",
                     unsafe_allow_html=True,
                 )
                 job_map = {j["component"]: j for j in wf.get("jobs", [])}
-                for step in wf.get("components", ["bootstrap", "k8s"]):
+                # Only show k8s step (bootstrap is done in its own page)
+                for step in ["k8s"]:
                     job   = job_map.get(step)
                     s     = job["status"] if job else "queued"
                     icon  = _STEP_ICONS.get(s, "⏳")
@@ -427,7 +428,7 @@ def render_cluster():
             disabled=(already_done or not inv_ready),
         ):
             try:
-                wf_data = create_cluster(["bootstrap", "k8s"])  # Removed preflight
+                wf_data = create_cluster(["k8s"])  # Bootstrap is done separately
                 st.session_state.cluster_workflow_id = wf_data["id"]
                 st.session_state.cluster_wf_status   = "running"
                 st.session_state.cluster_log_lines   = []

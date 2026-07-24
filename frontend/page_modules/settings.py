@@ -10,6 +10,7 @@ import requests as _req
 
 from components import page_header, small_spacer, large_spacer
 from utils.api_client import BASE_URL
+from utils.session import get_session_info
 
 
 def _fetch_backend_health() -> dict:
@@ -62,6 +63,81 @@ def render_settings():
         st.text_input("Full Name", value=full_name, disabled=True)
     with p3:
         st.text_input("Role",      value="Platform Engineer", disabled=True)
+
+    small_spacer()
+    
+    # ── Session Information ───────────────────────────────────────────────────
+    st.markdown(
+        "<div style='font-size:0.95rem;font-weight:700;color:#221C33;"
+        "margin-bottom:0.6rem;'>🔒 Session Security</div>",
+        unsafe_allow_html=True,
+    )
+    
+    session_info = get_session_info()
+    
+    if session_info["active"]:
+        elapsed_min = session_info["elapsed_minutes"]
+        remaining_min = session_info["remaining_minutes"]
+        timeout_hours = session_info["timeout_hours"]
+        
+        # Color code remaining time
+        if remaining_min > 60:
+            time_color = "#12B76A"  # Green - plenty of time
+        elif remaining_min > 30:
+            time_color = "#F79009"  # Orange - getting low
+        else:
+            time_color = "#EF4444"  # Red - expiring soon
+        
+        st.markdown(
+            f"""
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;
+                        margin-bottom:1rem;">
+              <div style="background:#fff;border:1px solid #E0D8F5;border-radius:12px;
+                          padding:1rem 1.2rem;">
+                <div style="font-size:0.75rem;color:#8B85A0;font-weight:600;
+                            text-transform:uppercase;letter-spacing:0.05em;">Session Active</div>
+                <div style="font-size:1.4rem;font-weight:800;color:#12B76A;
+                            margin-top:4px;">{elapsed_min} min</div>
+                <div style="font-size:0.72rem;color:#B8B2CE;margin-top:2px;">
+                  logged in</div>
+              </div>
+              <div style="background:#fff;border:1px solid #E0D8F5;border-radius:12px;
+                          padding:1rem 1.2rem;">
+                <div style="font-size:0.75rem;color:#8B85A0;font-weight:600;
+                            text-transform:uppercase;letter-spacing:0.05em;">Time Remaining</div>
+                <div style="font-size:1.4rem;font-weight:800;color:{time_color};
+                            margin-top:4px;">{remaining_min} min</div>
+                <div style="font-size:0.72rem;color:#B8B2CE;margin-top:2px;">
+                  until timeout</div>
+              </div>
+              <div style="background:#fff;border:1px solid #E0D8F5;border-radius:12px;
+                          padding:1rem 1.2rem;">
+                <div style="font-size:0.75rem;color:#8B85A0;font-weight:600;
+                            text-transform:uppercase;letter-spacing:0.05em;">Session Timeout</div>
+                <div style="font-size:1.4rem;font-weight:800;color:#221C33;
+                            margin-top:4px;">{timeout_hours:.0f}h</div>
+                <div style="font-size:0.72rem;color:#B8B2CE;margin-top:2px;">
+                  inactivity limit</div>
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        
+        st.markdown(
+            """
+            <div style="background:#F0EBFF;border:1px solid #D4C5F5;border-radius:10px;
+                        padding:10px 14px;margin-bottom:16px;">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span style="font-size:1.1rem;">🔐</span>
+                <div style="color:#5A5278;font-size:0.83rem;">
+                  Your session is secured with encrypted tokens. User data is not exposed in URLs.
+                </div>
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
     small_spacer()
 

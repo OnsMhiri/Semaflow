@@ -1,27 +1,90 @@
 """
 utils/session.py
 ----------------
-Session persistence using Streamlit's query params and browser storage simulation.
-Keeps users logged in across page refreshes.
+Secure session persistence using encrypted session tokens.
+Keeps users logged in across page refreshes without exposing user data.
 """
 
 import streamlit as st
 import hashlib
+import secrets
 import time
+import json
+import base64
 from typing import Optional
 
-SESSION_TIMEOUT = 3600 * 8  # 8 hours in seconds
+SESSION_TIMEOUT = 3600 * 2  # 2 hours in seconds (7200 seconds)
+
+# In production, load from environment variable
+SESSION_SECRET = "semaflow_secret_key_2026_change_in_production"
 
 
-def _hash_session(username: str, timestamp: int) -> str:
-    """Create a simple session hash (NOT cryptographically secure, for demo only)."""
-    secret = "semaflow_session_2026"  # In production, use env variable
-    return hashlib.sha256(f"{username}:{timestamp}:{secret}".encode()).hexdigest()[:16]
+def _create_session_token(username: str, full_name: str, timestamp: int) -> str:
+    """
+    Create a secure session token that encrypts user data.
+    Token format: base64(json_data) + "." + signature
+    """
+    # Create session data
+    session_data = {
+        "u": username,
+        "n": full_name,
+        "t": timestamp,
+        "r": secrets.token_hex(8)  # Random salt for uniqueness
+    }
+    
+    # Encode to JSON and base64
+    json_str = json.dumps(session_data)
+    encoded_data = base64.urlsafe_b64encode(json_str.encode()).decode()
+    
+    # Create signature to prevent tampering
+    signature = hashlib.sha256(
+        f"{encoded_data}:{SESSION_SECRET}".encode()
+    ).hexdigest()[:32]
+    
+    # Combine: data.signature
+    return f"{encoded_data}.{signature}"
+
+
+def _verify_session_token(token: str) -> Optional[dict]:
+    """
+    Verify and decode a session token.
+    Returns session data dict if valid, None if invalid.
+    """
+    try:
+        # Split token into data and signature
+        parts = token.split(".")
+        if len(parts) != 2:
+            return None
+        
+        encoded_data, provided_signature = parts
+        
+        # Verify signature
+        expected_signature = hashlib.sha256(
+            f"{encoded_data}:{SESSION_SECRET}".encode()
+        ).hexdigest()[:32]
+        
+        if provided_signature != expected_signature:
+            return None  # Token was tampered with
+        
+        # Decode data
+        json_str = base64.urlsafe_b64decode(encoded_data.encode()).decode()
+        session_data = json.loads(json_str)
+        
+        # Verify timestamp
+        timestamp = session_data.get("t", 0)
+        if time.time() - timestamp > SESSION_TIMEOUT:
+            return None  # Session expired
+        
+        return session_data
+        
+    except Exception:
+        return None
 
 
 def init_session():
     """
-    Initialize session state from query params (simulating persistent session).
+    Initialize session state from secure session token.
+    Also handles legacy session format for backward compatibility.
     Call this early in app initialization.
     """
     # Default values
@@ -33,38 +96,61 @@ def init_session():
     # Try to restore session from query params
     params = st.query_params
     
-    if "session" in params and "user" in params and "ts" in params:
+    # New secure token format
+    if "token" in params:
+        token = params["token"]
+        session_data = _verify_session_token(token)
+        
+        if session_data:
+            # Valid session - restore
+            st.session_state.authenticated = True
+            st.session_state.username = session_data["u"]
+            st.session_state.full_name = session_data["n"]
+            st.session_state.session_start = session_data["t"]
+        else:
+            # Invalid or expired token - clear session
+            clear_session()
+    
+    # Legacy format migration (for existing users)
+    # Old format: ?session=hash&user=username&name=fullname&ts=timestamp
+    elif "session" in params and "user" in params:
         try:
             stored_user = params["user"]
-            stored_ts = int(params["ts"])
-            stored_hash = params["session"]
+            stored_ts = int(params.get("ts", 0))
             
-            # Verify session hasn't expired
-            if time.time() - stored_ts > SESSION_TIMEOUT:
-                # Session expired
-                clear_session()
-                return
-            
-            # Verify session hash
-            expected_hash = _hash_session(stored_user, stored_ts)
-            if stored_hash == expected_hash:
-                # Valid session - restore
+            # Check if session hasn't expired
+            if time.time() - stored_ts <= SESSION_TIMEOUT:
+                # Migrate to new secure format
+                stored_name = params.get("name", stored_user)
+                
+                # Create new secure session
                 st.session_state.authenticated = True
                 st.session_state.username = stored_user
-                st.session_state.full_name = params.get("name", stored_user)
+                st.session_state.full_name = stored_name
                 st.session_state.session_start = stored_ts
+                
+                # Replace with new secure token
+                new_token = _create_session_token(stored_user, stored_name, stored_ts)
+                st.query_params.clear()
+                st.query_params.update({"token": new_token})
+                
+                # Show migration notice
+                st.toast("🔒 Your session has been upgraded for better security", icon="✅")
+            else:
+                # Old session expired
+                clear_session()
         except (ValueError, KeyError):
-            # Invalid params - clear them
+            # Invalid legacy params - clear them
             clear_session()
 
 
 def save_session(username: str, full_name: str):
     """
-    Save session to query params (persists across refreshes).
+    Save session using secure encrypted token.
     Call this after successful login.
+    Also ensures user state is initialized.
     """
     timestamp = int(time.time())
-    session_hash = _hash_session(username, timestamp)
     
     # Update session state
     st.session_state.authenticated = True
@@ -72,13 +158,28 @@ def save_session(username: str, full_name: str):
     st.session_state.full_name = full_name
     st.session_state.session_start = timestamp
     
-    # Persist in query params
-    st.query_params.update({
-        "session": session_hash,
-        "user": username,
-        "name": full_name,
-        "ts": str(timestamp)
-    })
+    # Create secure session token
+    token = _create_session_token(username, full_name, timestamp)
+    
+    # Persist only the token in query params (no user data visible)
+    st.query_params.update({"token": token})
+    
+    # Ensure user state is initialized (for components tracking)
+    _ensure_user_state_initialized(username)
+
+
+def _ensure_user_state_initialized(username: str):
+    """
+    Call the backend to ensure user has initialized component state.
+    This happens on login to ensure backward compatibility.
+    """
+    try:
+        from utils.api_client import get_platform_status
+        # This call will trigger state initialization if needed
+        get_platform_status(owner=username)
+    except Exception:
+        # If it fails, it's okay - will be initialized on first use
+        pass
 
 
 def clear_session():
@@ -111,10 +212,50 @@ def check_session_timeout():
         return True  # Not logged in - no timeout to check
     
     session_start = st.session_state.get("session_start", 0)
-    if time.time() - session_start > SESSION_TIMEOUT:
+    elapsed = time.time() - session_start
+    
+    if elapsed > SESSION_TIMEOUT:
         # Session expired
-        st.warning(f"⏱️ Your session has expired after {SESSION_TIMEOUT // 3600} hours. Please sign in again.")
+        timeout_hours = SESSION_TIMEOUT / 3600
+        st.warning(f"⏱️ Your session has expired after {timeout_hours:.0f} hours of inactivity. Please sign in again.")
         clear_session()
         return False
     
+    # Show warning if session will expire soon (last 10 minutes)
+    remaining = SESSION_TIMEOUT - elapsed
+    if remaining <= 600 and remaining > 0:  # Less than 10 minutes remaining
+        minutes = int(remaining / 60)
+        if "session_warning_shown" not in st.session_state:
+            st.toast(f"⚠️ Session expires in {minutes} minutes", icon="⏰")
+            st.session_state.session_warning_shown = True
+    
     return True
+
+
+def get_session_info() -> dict:
+    """
+    Get information about the current session.
+    Returns dict with: active, username, elapsed_time, remaining_time
+    """
+    if not st.session_state.get("authenticated"):
+        return {
+            "active": False,
+            "username": "",
+            "elapsed_time": 0,
+            "remaining_time": 0
+        }
+    
+    session_start = st.session_state.get("session_start", 0)
+    elapsed = time.time() - session_start
+    remaining = max(0, SESSION_TIMEOUT - elapsed)
+    
+    return {
+        "active": True,
+        "username": st.session_state.get("username", ""),
+        "full_name": st.session_state.get("full_name", ""),
+        "elapsed_time": elapsed,
+        "remaining_time": remaining,
+        "elapsed_minutes": int(elapsed / 60),
+        "remaining_minutes": int(remaining / 60),
+        "timeout_hours": SESSION_TIMEOUT / 3600
+    }

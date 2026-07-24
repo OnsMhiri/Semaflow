@@ -13,6 +13,11 @@
     mode: "0700"
   when: not kubelet_conf.stat.exists
 
+- name: Clean up any previous failed join attempt on worker
+  command: kubeadm reset -f
+  when: not kubelet_conf.stat.exists
+  ignore_errors: yes
+
 - name: Execute kubeadm join
   command: sh /tmp/kubeadm_join_command.sh
   when: not kubelet_conf.stat.exists

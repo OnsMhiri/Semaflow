@@ -354,7 +354,37 @@ def get_credentials(component: str) -> dict:
 
 @app.get("/jobs", response_model=List[JobSummary])
 def list_jobs(component: Optional[str] = Query(default=None), owner: str = Query(default="")) -> List[JobSummary]:
-    return [_job_to_summary(job, owner) for job in job_manager.list_jobs(component=component)]
+    """
+    List jobs, optionally filtered by component and owner.
+    If owner is provided, only return jobs that belong to that user's components.
+    """
+    all_jobs = job_manager.list_jobs(component=component)
+    
+    if not owner:
+        # No owner filter - return all jobs
+        return [_job_to_summary(job, "") for job in all_jobs]
+    
+    # Get all component states for this owner
+    try:
+        user_components = state_service.list_components(owner=owner)
+        # Get all job IDs associated with this user's components
+        user_job_ids = {
+            comp.get("last_job_id") 
+            for comp in user_components 
+            if comp.get("last_job_id")
+        }
+        
+        # Filter jobs to only those belonging to this user
+        user_jobs = [
+            job for job in all_jobs 
+            if job.snapshot().get("id") in user_job_ids
+        ]
+        
+        return [_job_to_summary(job, owner) for job in user_jobs]
+        
+    except Exception:
+        # If filtering fails, return empty to be safe
+        return []
 
 
 @app.get("/jobs/{job_id}", response_model=JobDetail)
@@ -926,10 +956,15 @@ def login(request: LoginRequest) -> LoginResponse:
     user = authenticate(request.username, request.password)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid username or password.")
+    
+    # Ensure user has initialized state (for existing users created before this fix)
+    username = user["username"]
+    state_service._ensure_user_components(username)
+    
     return LoginResponse(
         message="Login successful",
-        username=user["username"],
-        full_name=user["full_name"] or user["username"],
+        username=username,
+        full_name=user["full_name"] or username,
     )
 
 

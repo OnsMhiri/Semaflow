@@ -84,7 +84,7 @@
 
 - name: Confirm registry port is open
   assert:
-    that: "'{{ gitlab_registry_port }}' in ss_out.stdout"
+    that: "gitlab_registry_port | string in ss_out.stdout"
     fail_msg: "Registry port {{ gitlab_registry_port }} is NOT open — check gitlab.rb and gitlab-ctl status registry"
     success_msg: "GitLab Container Registry is listening on port {{ gitlab_registry_port }} ✓"
 
