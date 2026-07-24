@@ -1,15 +1,21 @@
 prometheus:
   prometheusSpec:
     nodeSelector:
-      role: monitoring
+      monitoring: "true"
     service:
       type: NodePort
       nodePort: {{ prometheus_nodeport }}
 
 grafana:
   nodeSelector:
-    role: monitoring
+    monitoring: "true"
   service:
     type: NodePort
     nodePort: {{ grafana_nodeport }}
   adminPassword: "admin"
+
+nodeExporter:
+  service:
+    port: 9101
+    targetPort: 9101
+  hostPort: 9101
