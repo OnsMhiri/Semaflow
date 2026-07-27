@@ -252,6 +252,15 @@ def create_project(payload: dict) -> dict:
     return resp.json()
 
 
+def deploy_project(project_id: str, owner: str = "") -> dict:
+    """POST /projects/{project_id}/deploy — deploy project to Kubernetes via ArgoCD."""
+    owner = owner or _get_owner()
+    params = {"owner": owner} if owner else {}
+    resp = requests.post(_url(f"/projects/{project_id}/deploy"), params=params, timeout=30)
+    resp.raise_for_status()
+    return resp.json()
+
+
 def protect_branch(project_id: str) -> dict:
     """POST /projects/{id}/protect-branch — toggle branch protection."""
     resp = requests.post(_url(f"/projects/{project_id}/protect-branch"), json={}, timeout=10)

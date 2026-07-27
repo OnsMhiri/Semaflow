@@ -19,6 +19,7 @@ from components import page_header, alert_card, small_spacer, large_spacer
 from utils.api_client import (
     list_projects as _api_list_projects,
     create_project as _api_create_project,
+    deploy_project as _api_deploy_project,
     protect_branch as _api_protect_branch,
     update_stage as _api_update_stage,
     get_gitlab_pipeline as _api_get_gitlab_pipeline,
@@ -99,6 +100,63 @@ def render_projects():
             ),
         )
 
+        # ── Deployment Configuration ──
+        st.markdown("---")
+        st.markdown(
+            "<div style='font-weight:600;font-size:0.9rem;color:#221C33;"
+            "margin-bottom:0.4rem;'>🚀 ArgoCD Deployment (Optional)</div>",
+            unsafe_allow_html=True,
+        )
+        
+        p_deploy_enabled = st.toggle(
+            "Enable automatic deployment to Kubernetes",
+            value=False,
+            help="Automatically configure this project for deployment via ArgoCD",
+        )
+        
+        deployment_config = None
+        if p_deploy_enabled:
+            dc1, dc2 = st.columns(2)
+            with dc1:
+                p_app_name = st.text_input(
+                    "Application Name",
+                    placeholder=p_name.strip() or "my-app",
+                    help="Leave empty to use project name",
+                    key="deploy_app_name"
+                )
+                p_namespace = st.text_input(
+                    "Namespace",
+                    value="default",
+                    help="Kubernetes namespace for deployment",
+                    key="deploy_namespace"
+                )
+            with dc2:
+                p_port = st.number_input(
+                    "Application Port",
+                    min_value=1,
+                    max_value=65535,
+                    value=8000,
+                    help="Port your application listens on",
+                    key="deploy_port"
+                )
+                p_replicas = st.number_input(
+                    "Replicas",
+                    min_value=1,
+                    max_value=10,
+                    value=1,
+                    help="Number of pod replicas",
+                    key="deploy_replicas"
+                )
+            
+            deployment_config = {
+                "enabled": True,
+                "app_name": p_app_name.strip() if p_app_name.strip() else None,
+                "namespace": p_namespace.strip() or "default",
+                "port": p_port,
+                "replicas": p_replicas,
+                "env_vars": {}
+            }
+
         submitted = st.button("Create Project", type="primary", use_container_width=True)
 
     if submitted:
@@ -106,15 +164,24 @@ def render_projects():
             st.warning("Project name and repository URL are required.")
         else:
             try:
-                proj = _api_create_project({
+                proj_data = {
                     "name":           p_name.strip(),
                     "repo_url":       p_repo.strip(),
                     "branch":         p_branch.strip() or "main",
                     "stages":         [], # stages deprecated
                     "protect_branch": p_protect,
                     "owner":          username,
-                })
+                }
+                
+                # Add deployment config if enabled
+                if deployment_config:
+                    proj_data["deployment"] = deployment_config
+                
+                proj = _api_create_project(proj_data)
                 st.success(f"● Project **{proj['name']}** created.")
+                
+                if deployment_config:
+                    st.info("🚀 Deployment configuration saved. Use 'Deploy' button below to deploy to Kubernetes.")
 
                 if p_protect:
                     try:
@@ -129,7 +196,10 @@ def render_projects():
                         st.warning(f"Branch protection request failed: {e}")
 
                 # Clear inputs from session state after success
-                for key in ["new_proj_name", "new_proj_repo", "new_proj_branch_sel", "new_proj_branch_text"]:
+                for key in [
+                    "new_proj_name", "new_proj_repo", "new_proj_branch_sel", "new_proj_branch_text",
+                    "deploy_app_name", "deploy_namespace", "deploy_port", "deploy_replicas"
+                ]:
                     if key in st.session_state:
                         del st.session_state[key]
                 st.rerun()
@@ -181,10 +251,16 @@ def _render_project_card(proj: dict, current_user: str):
     issues    = proj.get("issues", [])
     protected = proj.get("branch_protected", False)
     created   = proj.get("created_at", "")[:10]
+    deployment = proj.get("deployment")
 
     lock_icon  = "🔒" if protected else "🔓"
     lock_color = "#12B76A" if protected else "#9CA3AF"
     lock_label = "Protected" if protected else "Unprotected"
+    
+    # Deployment status
+    deploy_configured = deployment and deployment.get("enabled", False)
+    deploy_icon = "🚀" if deploy_configured else ""
+    deploy_label = "Deploy Ready" if deploy_configured else ""
 
     # header card
     st.markdown(
@@ -206,6 +282,7 @@ def _render_project_card(proj: dict, current_user: str):
         f"<span style='font-size:0.72rem;font-weight:700;color:{lock_color};"
         f"background:{lock_color}18;border:1px solid {lock_color}44;"
         f"border-radius:20px;padding:2px 9px;'>{lock_icon} {lock_label}</span>"
+        f"{'<span style=\"font-size:0.72rem;font-weight:700;color:#7C3AED;background:#7C3AED18;border:1px solid #7C3AED44;border-radius:20px;padding:2px 9px;\">' + deploy_icon + ' ' + deploy_label + '</span>' if deploy_configured else ''}"
         f"<span style='font-size:0.68rem;color:#C4BFDA;'>#{pid}</span>"
         f"</div></div>",
         unsafe_allow_html=True,
@@ -262,6 +339,50 @@ def _render_project_card(proj: dict, current_user: str):
 
     # controls expander
     with st.expander(f"⚙️ Manage — {proj['name']}"):
+        # Deployment section (if configured)
+        if deploy_configured:
+            st.markdown(
+                "<div style='font-size:0.83rem;font-weight:700;color:#7C3AED;"
+                "margin-bottom:0.5rem;'>🚀 Deployment</div>",
+                unsafe_allow_html=True,
+            )
+            
+            dep_col1, dep_col2 = st.columns([2, 1])
+            with dep_col1:
+                st.markdown(
+                    f"<div style='font-size:0.75rem;color:#8B85A0;'>"
+                    f"<b>Namespace:</b> {deployment.get('namespace', 'default')} &nbsp;·&nbsp; "
+                    f"<b>Port:</b> {deployment.get('port', 8000)} &nbsp;·&nbsp; "
+                    f"<b>Replicas:</b> {deployment.get('replicas', 1)}"
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
+            with dep_col2:
+                if st.button(
+                    "🚀 Deploy to Kubernetes",
+                    key=f"deploy_{pid}",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    try:
+                        data = _api_deploy_project(pid, owner=current_user)
+                        st.success("✅ Deployment triggered!")
+                        with st.expander("📋 Deployment Info"):
+                            st.write(f"**Status:** {data.get('status', 'success')}")
+                            st.write(f"**App Name:** {data.get('app_name', pid)}")
+                            if data.get("job_id"):
+                                st.write(f"**Job ID:** `{data.get('job_id')}`")
+                            st.code(data.get("command", data.get("message", "")), language="bash")
+                    except _requests.HTTPError as e:
+                        detail = e.response.json().get("detail", str(e)) if e.response is not None else str(e)
+                        st.error(f"Deployment failed: {detail}")
+                    except _requests.ConnectionError:
+                        st.error("Cannot reach the backend.")
+                    except Exception as e:
+                        st.error(f"Deployment error: {str(e)}")
+            
+            st.markdown("---")
+        
         cc_left, cc_right = st.columns(2)
 
         # branch protection
@@ -290,45 +411,67 @@ def _render_project_card(proj: dict, current_user: str):
                 except Exception as e:
                     st.error(str(e))
 
-        # manual stage update (deprecated)
+        # deployment button
         with cc_right:
-            st.markdown(
-                "<div style='font-size:0.83rem;font-weight:700;color:#221C33;"
-                "margin-bottom:0.3rem;'>🔄 Update Stage</div>",
-                unsafe_allow_html=True,
-            )
-            stage_names = [s["name"] for s in pipeline]
-            if stage_names:
-                s1, s2 = st.columns(2)
-                with s1:
-                    sel_stage = st.selectbox(
-                        "Stage", stage_names,
-                        key=f"sel_stage_{pid}",
-                        label_visibility="collapsed",
-                    )
-                with s2:
-                    sel_status = st.selectbox(
-                        "Status",
-                        ["pending", "running", "success", "failed"],
-                        key=f"sel_status_{pid}",
-                        label_visibility="collapsed",
-                    )
-                sel_details = st.text_input(
-                    "Details", key=f"sel_details_{pid}",
-                    placeholder="optional note…",
+            if deploy_configured:
+                st.markdown(
+                    "<div style='font-size:0.83rem;font-weight:700;color:#221C33;"
+                    "margin-bottom:0.3rem;'>🚀 ArgoCD Deployment</div>",
+                    unsafe_allow_html=True,
                 )
                 if st.button(
-                    "Apply", key=f"apply_{pid}",
+                    "🚀 Deploy to Kubernetes", key=f"deploy_{pid}",
                     type="primary", use_container_width=True,
                 ):
                     try:
-                        _api_update_stage(
-                            pid, sel_stage,
-                            {"status": sel_status, "details": sel_details},
-                        )
-                        st.success(f"**{sel_stage}** → {sel_status}")
-                        st.rerun()
+                        result = _api_deploy_project(pid, owner=current_user)
+                        if result.get("status") == "success":
+                            st.success(f"✅ Deployment initiated for **{proj['name']}**")
+                            st.info(result.get("message", "Check backend logs for details"))
+                        else:
+                            st.error(result.get("message", "Deployment failed"))
+                    except _requests.ConnectionError:
+                        st.error("Cannot reach the backend.")
                     except Exception as e:
-                        st.error(str(e))
+                        st.error(f"Deployment error: {e}")
             else:
-                st.caption("No stages defined.")
+                st.markdown(
+                    "<div style='font-size:0.83rem;font-weight:700;color:#221C33;"
+                    "margin-bottom:0.3rem;'>🔄 Update Stage</div>",
+                    unsafe_allow_html=True,
+                )
+                stage_names = [s["name"] for s in pipeline]
+                if stage_names:
+                    s1, s2 = st.columns(2)
+                    with s1:
+                        sel_stage = st.selectbox(
+                            "Stage", stage_names,
+                            key=f"sel_stage_{pid}",
+                            label_visibility="collapsed",
+                        )
+                    with s2:
+                        sel_status = st.selectbox(
+                            "Status",
+                            ["pending", "running", "success", "failed"],
+                            key=f"sel_status_{pid}",
+                            label_visibility="collapsed",
+                        )
+                    sel_details = st.text_input(
+                        "Details", key=f"sel_details_{pid}",
+                        placeholder="optional note…",
+                    )
+                    if st.button(
+                        "Apply", key=f"apply_{pid}",
+                        type="primary", use_container_width=True,
+                    ):
+                        try:
+                            _api_update_stage(
+                                pid, sel_stage,
+                                {"status": sel_status, "details": sel_details},
+                            )
+                            st.success(f"**{sel_stage}** → {sel_status}")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(str(e))
+                else:
+                    st.caption("No stages defined.")
