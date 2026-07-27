@@ -29,6 +29,6 @@
   when: monitoring_k8s_node is defined
 
 - name: Label target node for monitoring
-  command: kubectl label node {{ monitoring_k8s_node }} role=monitoring --overwrite
+  command: kubectl label node {{ monitoring_k8s_node }} monitoring=true --overwrite
   when: monitoring_k8s_node is defined
   changed_when: true
