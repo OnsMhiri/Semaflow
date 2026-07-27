@@ -29,7 +29,7 @@
   when: argocd_k8s_node is defined
 
 - name: Label target node for ArgoCD scheduling
-  command: kubectl label node {{ argocd_k8s_node }} role=argocd --overwrite
+  command: kubectl label node {{ argocd_k8s_node }} argocd=true --overwrite
   when: argocd_k8s_node is defined
   changed_when: true
 

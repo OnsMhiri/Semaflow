@@ -21,7 +21,7 @@ spec:
         - name: {{ app_name }}
           image: {{ registry_server }}/root/{{ app_repo_name }}:latest
           ports:
-            - containerPort: {{ app_port | default(8000) }}
+            - containerPort: {{ app_target_port | default(app_port) | default(5000) }}
 {% if app_env_vars is defined and app_env_vars | length > 0 %}
           env:
 {% for key, value in app_env_vars.items() %}
