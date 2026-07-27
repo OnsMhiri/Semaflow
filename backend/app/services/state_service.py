@@ -130,10 +130,8 @@ class StateService:
         except (json.JSONDecodeError, OSError):
             return
 
-        components_by_name = {c["name"]: c for c in self.component_states}
-        for saved in raw.get("components", []):
-            if saved.get("name") in components_by_name:
-                components_by_name[saved["name"]].update(saved)
+        # Load saved components - replace default components entirely
+        self.component_states = raw.get("components", [])
 
         for project_dict in raw.get("projects", {}).values():
             try:
@@ -370,7 +368,7 @@ class StateService:
 
     def create_project(self, name: str, repo_url: str, branch: str,
                        stages: List[str], protect_branch: bool = False,
-                       owner: str = "") -> ProjectRecord:
+                       owner: str = "", deployment: Optional["DeploymentConfig"] = None) -> ProjectRecord:
         project_id = str(uuid4())[:8]
         now = _now()
         pipeline = [PipelineStage(name=stage, status="pending", updated_at=now) for stage in stages]
@@ -385,6 +383,7 @@ class StateService:
             issues=[],
             created_at=now,
             updated_at=now,
+            deployment=deployment,
         )
         with self._lock:
             self.projects[project_id] = project

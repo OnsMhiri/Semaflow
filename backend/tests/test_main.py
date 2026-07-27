@@ -20,7 +20,7 @@ def test_health_endpoint() -> None:
 
 
 def test_platform_status_endpoint() -> None:
-    response = client.get("/platform/status")
+    response = client.get("/platform/status", params={"owner": "admin"})
     assert response.status_code == 200
     data = response.json()
     assert "deployed" in data
@@ -28,7 +28,7 @@ def test_platform_status_endpoint() -> None:
 
 
 def test_components_endpoint() -> None:
-    response = client.get("/components")
+    response = client.get("/components", params={"owner": "admin"})
     assert response.status_code == 200
     names = [c["name"] for c in response.json()]
     assert "kubernetes_cluster" in names

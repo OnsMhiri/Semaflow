@@ -141,6 +141,16 @@ class PipelineIssue(BaseModel):
     detected_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
+class DeploymentConfig(BaseModel):
+    """ArgoCD deployment configuration"""
+    enabled: bool = False
+    app_name: Optional[str] = None
+    namespace: str = "default"
+    port: int = 8000
+    replicas: int = 1
+    env_vars: Dict[str, str] = Field(default_factory=dict)
+
+
 class ProjectCreateRequest(BaseModel):
     name: str
     repo_url: str
@@ -148,6 +158,7 @@ class ProjectCreateRequest(BaseModel):
     stages: List[str] = Field(default_factory=lambda: ["build", "test", "deploy"])
     protect_branch: bool = False
     owner: str = ""
+    deployment: Optional[DeploymentConfig] = None
 
 
 class ProjectRecord(BaseModel):
@@ -161,6 +172,7 @@ class ProjectRecord(BaseModel):
     issues: List[PipelineIssue]
     created_at: str
     updated_at: str
+    deployment: Optional[DeploymentConfig] = None
 
 
 class StageUpdateRequest(BaseModel):

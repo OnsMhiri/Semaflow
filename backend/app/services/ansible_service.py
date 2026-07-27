@@ -29,11 +29,21 @@ class AnsibleService:
             raise ValueError(f"Unsupported component: {component}")
         return folder
 
-    def trigger_deploy(self, component: str, on_done: Optional[OnJobDone] = None) -> str:
+    def trigger_deploy(
+        self,
+        component: str,
+        extra_args: Optional[List[str]] = None,
+        on_done: Optional[OnJobDone] = None,
+    ) -> str:
         """Starts a single component's playbook as a background job and
         returns the job id immediately (non-blocking)."""
         folder = self.folder_for(component)
-        return self.job_manager.start_job(component=component, folder=folder, on_done=on_done)
+        return self.job_manager.start_job(
+            component=component,
+            folder=folder,
+            extra_args=extra_args,
+            on_done=on_done,
+        )
 
     def trigger_workflow(self, components: List[str], on_job_done: Optional[OnJobDone] = None) -> str:
         """Starts a sequential chain of playbooks (e.g. bootstrap -> preflight

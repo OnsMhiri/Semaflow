@@ -29,6 +29,7 @@ from .services.job_manager import JobManager
 from .services.state_service import StateService
 from .services.health_service import HealthService
 from .services.insights_service import InsightsService
+from .services.argocd_service import ArgoCDService
 
 APP_ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,6 +50,7 @@ state_service = StateService(APP_ROOT)
 inventory_service = InventoryService(APP_ROOT)
 health_service = HealthService(inventory_service)
 insights_service = InsightsService(inventory_service)
+argocd_service = ArgoCDService(str(APP_ROOT / "ansible-argocd"))
 
 
 def _job_to_summary(job, owner: str = "") -> JobSummary:
@@ -464,14 +466,35 @@ def list_projects(owner: Optional[str] = Query(default=None)) -> List[ProjectRec
 
 @app.post("/projects", response_model=ProjectRecord)
 def create_project(request: ProjectCreateRequest) -> ProjectRecord:
-    return state_service.create_project(
+    # Create the project record
+    project = state_service.create_project(
         name=request.name,
         repo_url=request.repo_url,
         branch=request.branch,
         stages=request.stages,
         protect_branch=request.protect_branch,
         owner=request.owner.strip(),
+        deployment=request.deployment,
     )
+    
+    # If deployment is enabled, create ArgoCD config
+    if request.deployment and request.deployment.enabled:
+        try:
+            # Extract repo name from URL (e.g., http://gitlab/root/my-app.git -> my-app)
+            repo_name = request.repo_url.rstrip("/").rstrip(".git").split("/")[-1]
+            
+            argocd_service.create_app_config(
+                project_name=request.name,
+                repo_name=repo_name,
+                deployment=request.deployment,
+                owner=request.owner,
+            )
+        except Exception as e:
+            # Log error but don't fail the project creation
+            import logging
+            logging.error(f"Failed to create ArgoCD config for {request.name}: {e}")
+    
+    return project
 
 
 @app.get("/projects/{project_id}", response_model=ProjectRecord)
@@ -480,6 +503,108 @@ def get_project(project_id: str) -> ProjectRecord:
         return state_service.get_project(project_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Project not found") from exc
+
+
+@app.post("/projects/{project_id}/deploy")
+def deploy_project_to_argocd(project_id: str, owner: str = Query(default="")) -> dict:
+    """
+    Deploy a project to ArgoCD by triggering the ArgoCD playbook with the app configuration.
+    This reads the app config created during project creation and runs ansible-playbook with it.
+    """
+    try:
+        project = state_service.get_project(project_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    if not project.deployment or not project.deployment.enabled:
+        raise HTTPException(
+            status_code=400, 
+            detail="Project does not have deployment enabled"
+        )
+    
+    app_name = project.deployment.app_name or project.name
+    
+    # Check if app config exists
+    if not argocd_service.get_app_config(app_name):
+        raise HTTPException(
+            status_code=404,
+            detail=f"ArgoCD configuration not found for {app_name}"
+        )
+    
+    # Generate extra vars for ansible
+    extra_vars = argocd_service.generate_deployment_vars(app_name)
+    
+    if not extra_vars:
+        raise HTTPException(
+            status_code=400,
+            detail="Could not generate deployment variables"
+        )
+    
+    # Auto-resolve GitLab token if available and not set in env
+    import os
+    if "gitlab_token" not in extra_vars and not os.getenv("GITLAB_TOKEN"):
+        pat_file = Path("/tmp/gitlab_pat_token.txt")
+        if pat_file.exists():
+            token = pat_file.read_text(encoding="utf-8").strip()
+            if token:
+                extra_vars += f' gitlab_token="{token}"'
+
+    # Actually trigger ansible deployment via job system
+    try:
+        def _on_deploy_done(comp: str, success: bool, job_id: str) -> None:
+            _on_job_done(comp, success, job_id, owner)
+        
+        job_id = ansible_service.trigger_deploy(
+            "argocd",
+            extra_args=["-e", extra_vars],
+            on_done=_on_deploy_done,
+        )
+        
+        return {
+            "status": "success",
+            "message": f"Deployment job started",
+            "job_id": job_id,
+            "app_name": app_name,
+            "command": f"cd ansible-argocd && ansible-playbook site.yml -e '{extra_vars}'",
+        }
+    except Exception as e:
+        import logging
+        logging.error(f"Failed to trigger deployment: {e}")
+        
+        # Fallback: return command to run manually
+        return {
+            "status": "pending",
+            "message": f"Run: cd ansible-argocd && ansible-playbook site.yml -e '{extra_vars}'",
+            "app_name": app_name,
+            "extra_vars": extra_vars,
+            "note": "Automatic deployment trigger failed. Please run the command manually."
+        }
+
+
+@app.get("/argocd/apps")
+def list_argocd_apps(owner: Optional[str] = Query(default=None)) -> dict:
+    """List all ArgoCD application configurations, optionally filtered by owner"""
+    apps = argocd_service.list_app_configs()
+    
+    if owner:
+        # Filter by owner
+        filtered = []
+        for app_name in apps:
+            config = argocd_service.get_app_config(app_name)
+            if config and config.get("owner") == owner:
+                filtered.append({"name": app_name, "config": config})
+        return {"apps": filtered}
+    
+    return {"apps": [{"name": app, "config": argocd_service.get_app_config(app)} for app in apps]}
+
+
+@app.get("/argocd/apps/{app_name}")
+def get_argocd_app(app_name: str) -> dict:
+    """Get a specific ArgoCD application configuration"""
+    config = argocd_service.get_app_config(app_name)
+    if not config:
+        raise HTTPException(status_code=404, detail=f"App {app_name} not found")
+    return config
 
 
 @app.post("/inventory/node-assignment")
