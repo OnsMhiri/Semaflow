@@ -347,7 +347,23 @@ def get_credentials(component: str) -> dict:
             "password": "N/A",
         }
         
-    return {"error": "Unknown component"}
+    # Check if component is a deployed user application
+    app_config = argocd_service.get_app_config(component)
+    if app_config:
+        app_ns = app_config.get("app_namespace", "default")
+        rc, np = ssh_cp(f"KUBECONFIG=~/.kube/config kubectl get svc {component} -n {app_ns} -o jsonpath='{{.spec.ports[0].nodePort}}'")
+        if rc == 0 and np.strip():
+            from .services.gitlab_service import _gitlab_host_from_inventory
+            worker_ip = _gitlab_host_from_inventory(APP_ROOT) or cp_ip
+            return {
+                "url": f"http://{worker_ip}:{np.strip()}",
+                "username": "N/A",
+                "password": "N/A",
+                "node_port": np.strip(),
+                "namespace": app_ns,
+            }
+        
+    return {"error": f"Unknown component or app '{component}' not yet ready"}
 
 
 # ---------------------------------------------------------------------------
@@ -579,6 +595,50 @@ def deploy_project_to_argocd(project_id: str, owner: str = Query(default="")) ->
             "extra_vars": extra_vars,
             "note": "Automatic deployment trigger failed. Please run the command manually."
         }
+
+
+@app.get("/projects/{project_id}/url")
+def get_project_app_url(project_id: str) -> dict:
+    """Fetch live NodePort web URL for a user project app deployed via ArgoCD."""
+    from .services.insights_service import InsightsService
+    from .services.gitlab_service import _gitlab_host_from_inventory
+    
+    try:
+        project = state_service.get_project(project_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Project not found")
+        
+    if not project.deployment or not project.deployment.enabled:
+        return {"error": "Deployment not enabled for project"}
+        
+    app_name = project.deployment.app_name or project.name
+    app_ns = project.deployment.namespace or "default"
+    
+    ins = InsightsService(inventory_service)
+    try:
+        cp_ip, ssh_user, ssh_key = ins._get_ssh_params()
+    except Exception:
+        return {"error": "Cannot resolve control plane IP"}
+        
+    rc, np = ins._ssh(f"KUBECONFIG=~/.kube/config kubectl get svc {app_name} -n {app_ns} -o jsonpath='{{.spec.ports[0].nodePort}}'")
+    if rc != 0 or not np.strip():
+        return {
+            "app_name": app_name,
+            "namespace": app_ns,
+            "status": "pending",
+            "url": None,
+            "message": f"Service '{app_name}' not yet deployed or ready in namespace '{app_ns}'"
+        }
+        
+    worker1_ip = _gitlab_host_from_inventory(APP_ROOT) or cp_ip
+    url = f"http://{worker1_ip}:{np.strip()}"
+    return {
+        "app_name": app_name,
+        "namespace": app_ns,
+        "status": "ready",
+        "node_port": np.strip(),
+        "url": url,
+    }
 
 
 @app.get("/argocd/apps")
@@ -997,6 +1057,89 @@ def protect_branch(project_id: str) -> dict:
     # persist new protection state
     state_service.set_branch_protection(project_id, protect)
     return {"protected": protect, "branch": branch, "error": None}
+
+
+@app.get("/projects/{project_id}/verify-branch-protection")
+def verify_branch_protection(project_id: str) -> dict:
+    """
+    Verify the actual branch protection status from GitLab.
+    Returns {protected: bool, branch: str, synced: bool, error: str|None}.
+    """
+    from .services.gitlab_service import _read_pat, _gitlab_host_from_inventory
+    import requests as _req
+
+    try:
+        project = state_service.get_project(project_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    branch = project.branch
+    local_protected = project.branch_protected
+
+    pat = _read_pat()
+    if not pat:
+        return {
+            "protected": local_protected,
+            "branch": branch,
+            "synced": False,
+            "error": "GitLab PAT not found — deploy GitLab first or configure PAT"
+        }
+
+    host = _gitlab_host_from_inventory(APP_ROOT)
+    if not host:
+        return {
+            "protected": local_protected,
+            "branch": branch,
+            "synced": False,
+            "error": "Cannot resolve GitLab host from inventory"
+        }
+
+    api = f"http://{host}/api/v4"
+    headers = {"PRIVATE-TOKEN": pat}
+
+    try:
+        # Find the GitLab project
+        search_name = project.repo_url.rstrip("/").split("/")[-1].removesuffix(".git")
+        r = _req.get(f"{api}/projects", params={"search": search_name},
+                     headers=headers, timeout=10)
+        r.raise_for_status()
+        gl_projects = r.json()
+        if not gl_projects:
+            return {
+                "protected": local_protected,
+                "branch": branch,
+                "synced": False,
+                "error": f"GitLab project '{search_name}' not found"
+            }
+        gl_pid = gl_projects[0]["id"]
+
+        # Check if branch is protected in GitLab
+        r = _req.get(
+            f"{api}/projects/{gl_pid}/protected_branches/{branch}",
+            headers=headers,
+            timeout=10
+        )
+        
+        gitlab_protected = r.status_code == 200
+        synced = gitlab_protected == local_protected
+
+        # Update local state if out of sync
+        if not synced:
+            state_service.set_branch_protection(project_id, gitlab_protected)
+
+        return {
+            "protected": gitlab_protected,
+            "branch": branch,
+            "synced": synced,
+            "error": None
+        }
+    except Exception as exc:
+        return {
+            "protected": local_protected,
+            "branch": branch,
+            "synced": False,
+            "error": str(exc)
+        }
 
 
 @app.get("/projects/{project_id}/gitlab-pipelines")

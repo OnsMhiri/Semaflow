@@ -147,6 +147,7 @@ class DeploymentConfig(BaseModel):
     app_name: Optional[str] = None
     namespace: str = "default"
     port: int = 8000
+    target_port: Optional[int] = None  # Container port (defaults to port if not specified)
     replicas: int = 1
     env_vars: Dict[str, str] = Field(default_factory=dict)
 

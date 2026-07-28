@@ -430,11 +430,11 @@
       "name": "argocd",
       "tab": "argocd",
       "folder": "ansible-argocd",
-      "status": "failed",
+      "status": "deployed",
       "description": "Argo CD GitOps controller",
       "owner": "nour",
-      "last_updated": "2026-07-27T10:32:59.139808+00:00",
-      "last_job_id": "37d171b1",
+      "last_updated": "2026-07-28T09:54:35.898918+00:00",
+      "last_job_id": "29af1d37",
       "verified": false
     },
     {
@@ -558,6 +558,7 @@
         "app_name": "myapp",
         "namespace": "test",
         "port": 8006,
+        "target_port": null,
         "replicas": 1,
         "env_vars": {}
       }
@@ -578,6 +579,7 @@
         "app_name": "test",
         "namespace": "test",
         "port": 8006,
+        "target_port": null,
         "replicas": 1,
         "env_vars": {}
       }
@@ -598,6 +600,70 @@
         "app_name": "app",
         "namespace": "test",
         "port": 8002,
+        "target_port": null,
+        "replicas": 1,
+        "env_vars": {}
+      }
+    },
+    "e373b80f": {
+      "id": "e373b80f",
+      "name": "myapp",
+      "repo_url": "http://10.110.188.131/root/myapp.git",
+      "branch": "main",
+      "branch_protected": true,
+      "owner": "nour",
+      "pipeline": [],
+      "issues": [],
+      "created_at": "2026-07-27T15:38:02.826677+00:00",
+      "updated_at": "2026-07-27T15:38:02.826677+00:00",
+      "deployment": {
+        "enabled": true,
+        "app_name": "apptest",
+        "namespace": "test1",
+        "port": 8001,
+        "target_port": null,
+        "replicas": 1,
+        "env_vars": {}
+      }
+    },
+    "f7dea8e1": {
+      "id": "f7dea8e1",
+      "name": "myapp",
+      "repo_url": "http://10.110.188.131/root/myapp.git",
+      "branch": "main",
+      "branch_protected": true,
+      "owner": "nour",
+      "pipeline": [],
+      "issues": [],
+      "created_at": "2026-07-28T09:53:46.517155+00:00",
+      "updated_at": "2026-07-28T09:53:46.517155+00:00",
+      "deployment": {
+        "enabled": true,
+        "app_name": "test",
+        "namespace": "testf",
+        "port": 8007,
+        "target_port": 5000,
+        "replicas": 1,
+        "env_vars": {}
+      }
+    },
+    "494cd962": {
+      "id": "494cd962",
+      "name": "myapp",
+      "repo_url": "http://10.110.188.131/root/myapp.git",
+      "branch": "main",
+      "branch_protected": true,
+      "owner": "nour",
+      "pipeline": [],
+      "issues": [],
+      "created_at": "2026-07-28T09:53:55.879668+00:00",
+      "updated_at": "2026-07-28T09:53:55.879668+00:00",
+      "deployment": {
+        "enabled": true,
+        "app_name": "test",
+        "namespace": "testf",
+        "port": 8007,
+        "target_port": 5000,
         "replicas": 1,
         "env_vars": {}
       }
