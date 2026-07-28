@@ -190,7 +190,7 @@
     --username admin
     --password "{{ argocd_admin_password.stdout }}" &&
     argocd --insecure --grpc-web app sync {{ app_name }}
-  when: app_name is defined and app_name != "myapp"
+  when: app_name is defined and app_name != "my-app"
   ignore_errors: true
 
 - name: Get deployed application service nodePort
