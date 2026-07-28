@@ -88,7 +88,7 @@ class InsightsService:
             return {"error": "Parse error", "details": str(e)}
 
     def get_argocd_insights(self) -> Dict[str, Any]:
-        """Fetch ArgoCD Applications."""
+        """Fetch ArgoCD Applications with sync time and destination."""
         rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get applications.argoproj.io -n argocd -o json")
         if rc != 0:
             return {"error": "Failed to fetch ArgoCD applications", "details": out}
@@ -103,29 +103,55 @@ class InsightsService:
                 source = spec.get("source", {})
                 sync = status.get("sync", {})
                 health = status.get("health", {})
+                dest = spec.get("destination", {})
                 
+                # Get the last sync time from operationState
+                op_state = status.get("operationState", {})
+                finished_at = op_state.get("finishedAt", "")
+                if not finished_at:
+                    finished_at = status.get("reconciledAt", "")
+
+                # Build the app URL from destination server + namespace
+                dest_server = dest.get("server", "")
+                dest_ns = dest.get("namespace", "")
+
                 apps.append({
                     "name": meta.get("name", "unknown"),
                     "repo": source.get("repoURL", "unknown"),
                     "path": source.get("path", "unknown"),
                     "sync_status": sync.get("status", "Unknown"),
-                    "health_status": health.get("status", "Unknown")
+                    "health_status": health.get("status", "Unknown"),
+                    "synced_at": finished_at,
+                    "dest_namespace": dest_ns,
+                    "dest_server": dest_server,
                 })
             return {"applications": apps}
         except Exception as e:
             return {"error": "Parse error", "details": str(e)}
 
     def get_sonarqube_insights(self) -> Dict[str, Any]:
-        """Fetch SonarQube Projects using local service curl."""
+        """Fetch SonarQube Projects — discovers service IP via kubectl."""
         inv = self.inv_service.read_inventory()
         password = inv.get("all", {}).get("vars", {}).get("sonarqube_admin_password", "admin")
         user = inv.get("all", {}).get("vars", {}).get("sonarqube_admin_user", "admin")
         
-        # Try internal K8s service URL first, then fall back to NodePort
-        service_urls = [
+        # Dynamically discover the SonarQube service ClusterIP via kubectl
+        svc_cmd = (
+            "KUBECONFIG=~/.kube/config kubectl get svc -n sonarqube "
+            "-o jsonpath='{.items[0].spec.clusterIP}'"
+        )
+        rc, svc_ip = self._ssh(svc_cmd)
+        
+        service_urls = []
+        if rc == 0 and svc_ip and svc_ip not in ("None", "", "''"):
+            clean_ip = svc_ip.strip().strip("'")
+            service_urls.append(f"http://{clean_ip}:9000")
+        
+        # Add fallback URLs
+        service_urls.extend([
             "http://sonarqube-sonarqube.sonarqube.svc.cluster.local:9000",
             "http://localhost:9000",
-        ]
+        ])
         
         last_error = ""
         for base_url in service_urls:
@@ -171,10 +197,75 @@ class InsightsService:
         return {"error": f"Failed to query SonarQube API: {last_error}"}
 
     def get_gitlab_insights(self) -> Dict[str, Any]:
-        """Fetch GitLab runners."""
+        """Fetch GitLab repositories via the GitLab REST API."""
+        inv = self.inv_service.read_inventory()
+        
+        # Resolve GitLab host IP from inventory
+        try:
+            gl_node = inv["all"]["children"]["gitlab_node"]["hosts"]
+            gl_name = next(iter(gl_node))
+            workers = inv["all"]["children"]["k8s_cluster"]["children"]["workers"]["hosts"]
+            gl_ip = workers[gl_name]["ansible_host"]
+        except (KeyError, StopIteration, TypeError):
+            return {"error": "GitLab host not found in inventory"}
+        
+        # Read the PAT token from the control plane
+        rc, pat = self._ssh("cat /tmp/gitlab_pat_token.txt 2>/dev/null")
+        if rc != 0 or not pat.strip():
+            # Fallback: try listing pods instead
+            return self._get_gitlab_pods_fallback()
+        
+        pat = pat.strip()
+        
+        # Fetch projects via GitLab API
+        cmd = (
+            f"curl -s --connect-timeout 5 -m 15 "
+            f"-H 'PRIVATE-TOKEN: {pat}' "
+            f"'http://{gl_ip}/api/v4/projects?per_page=50&order_by=updated_at'"
+        )
+        rc, out = self._ssh(cmd)
+        
+        if rc != 0:
+            return self._get_gitlab_pods_fallback()
+        
+        stripped = out.strip()
+        if not stripped or stripped.startswith("<!") or stripped.startswith("<html"):
+            return {"error": "GitLab is still starting up. Please wait and try again."}
+        
+        try:
+            projects = json.loads(stripped)
+            if isinstance(projects, dict) and "error" in projects:
+                return {"error": f"GitLab API error: {projects.get('error', 'Unknown')}"}
+            
+            repos = []
+            for p in projects:
+                last_activity = p.get("last_activity_at", "Never")
+                if "T" in str(last_activity):
+                    last_activity = str(last_activity).replace("T", " ").split(".")[0]
+                
+                owner_info = p.get("owner", {}) or p.get("namespace", {})
+                
+                repos.append({
+                    "name": p.get("name", "unknown"),
+                    "path_with_namespace": p.get("path_with_namespace", ""),
+                    "web_url": p.get("web_url", ""),
+                    "visibility": p.get("visibility", "unknown"),
+                    "default_branch": p.get("default_branch", "main"),
+                    "last_activity": last_activity,
+                    "owner": owner_info.get("name", "") or owner_info.get("full_path", ""),
+                    "last_commit_message": (p.get("last_commit", {}) or {}).get("message", ""),
+                })
+            return {"repos": repos, "total": len(repos)}
+        except json.JSONDecodeError:
+            return self._get_gitlab_pods_fallback()
+        except Exception as e:
+            return {"error": f"Parse error: {str(e)}"}
+
+    def _get_gitlab_pods_fallback(self) -> Dict[str, Any]:
+        """Fallback: list GitLab runner pods if the API is unavailable."""
         rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get pods -n gitlab-runner -o json")
         if rc != 0:
-            return {"error": "Failed to fetch GitLab runners", "details": out}
+            return {"error": "Failed to fetch GitLab data", "details": out}
         try:
             data = json.loads(out)
             runners = []

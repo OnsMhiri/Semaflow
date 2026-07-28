@@ -8,7 +8,7 @@ import time
 import requests as _requests
 import streamlit as st
 
-from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node
+from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, metric_card
 from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_tool_insights
 
 
@@ -106,7 +106,7 @@ def render_gitlab():
             st.session_state["gl_insights"] = None
         
         if "gl_insights" not in st.session_state or st.session_state["gl_insights"] is None:
-            with st.spinner("Fetching live GitLab runners data..."):
+            with st.spinner("Fetching live GitLab data..."):
                 try:
                     st.session_state["gl_insights"] = get_tool_insights("gitlab")
                 except Exception as exc:
@@ -114,11 +114,136 @@ def render_gitlab():
                     
         insights = st.session_state.get("gl_insights", {})
         if "error" in insights:
-            st.error(f"Could not load insights: {insights['error']}")
+            err_msg = insights['error']
+            if "starting up" in err_msg.lower():
+                st.warning("⏳ GitLab is still starting up. Please wait and click **Refresh Insights**.", icon="⏳")
+            else:
+                st.error(f"Could not load insights: {err_msg}")
+        elif "repos" in insights:
+            repos = insights["repos"]
+            total = insights.get("total", len(repos))
+
+            if total == 0:
+                st.markdown(
+                    """
+                    <div style="background:#F0EBFF;border:1px solid #D4C5F5;border-radius:14px;
+                                padding:1.5rem 2rem;text-align:center;margin:1rem 0;">
+                        <div style="font-size:2rem;margin-bottom:0.5rem;">🦊</div>
+                        <div style="font-weight:700;color:#3D3560;font-size:1rem;margin-bottom:0.3rem;">
+                            No Repositories Yet</div>
+                        <div style="font-size:0.85rem;color:#8B85A0;">
+                            GitLab is ready! Create your first project to see repositories here.</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            else:
+                # Summary metrics
+                public = sum(1 for r in repos if r.get("visibility", "").lower() == "public")
+                private = sum(1 for r in repos if r.get("visibility", "").lower() == "private")
+                internal = total - public - private
+
+                m1, m2, m3 = st.columns(3)
+                with m1:
+                    metric_card("Total Repos", str(total), subtitle="GitLab projects")
+                with m2:
+                    metric_card("Public", str(public), subtitle="Visible to everyone")
+                with m3:
+                    metric_card("Private / Internal", f"{private} / {internal}", subtitle="Restricted access")
+
+                small_spacer()
+
+                # Individual repo cards
+                for repo in repos:
+                    vis = repo.get("visibility", "unknown")
+                    if vis.lower() == "public":
+                        vis_color, vis_bg, vis_icon = "#0D9456", "#E7F9F0", "🌐"
+                    elif vis.lower() == "private":
+                        vis_color, vis_bg, vis_icon = "#7C3AED", "#F0EBFF", "🔒"
+                    else:
+                        vis_color, vis_bg, vis_icon = "#1D4ED8", "#EFF6FF", "🏢"
+
+                    web_url = repo.get("web_url", "")
+                    url_html = ""
+                    if web_url:
+                        url_html = (
+                            f'<a href="{web_url}" target="_blank" style="font-size:0.78rem;'
+                            f'color:#7C3AED;text-decoration:none;font-weight:600;">Open in GitLab ↗</a>'
+                        )
+
+                    owner = repo.get("owner", "") or "—"
+                    branch = repo.get("default_branch", "main")
+                    last_activity = repo.get("last_activity", "Unknown")
+
+                    st.markdown(
+                        f"""
+                        <div style="background:#FFFFFF;border:1px solid #E0D8F5;border-radius:14px;
+                                    padding:1rem 1.4rem;margin-bottom:0.8rem;
+                                    box-shadow:0 2px 8px rgba(80,30,160,0.06);">
+                            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.8rem;">
+                                <div style="display:flex;align-items:center;gap:0.8rem;">
+                                    <div style="width:38px;height:38px;border-radius:10px;
+                                                background:linear-gradient(135deg,#E24329,#FCA326);
+                                                display:flex;align-items:center;justify-content:center;
+                                                color:#FFF;font-size:1.1rem;flex-shrink:0;">🦊</div>
+                                    <div>
+                                        <div style="font-weight:700;color:#1A1433;font-size:0.95rem;
+                                                    letter-spacing:-0.01em;">{repo.get('name', 'unknown')}</div>
+                                        <div style="font-size:0.75rem;color:#8B85A0;margin-top:2px;
+                                                    font-family:monospace;">{repo.get('path_with_namespace', '')}</div>
+                                    </div>
+                                </div>
+                                <div style="display:flex;align-items:center;gap:8px;">
+                                    <div style="display:inline-flex;align-items:center;gap:6px;
+                                                background:{vis_bg};border:1px solid {vis_color}30;
+                                                border-radius:20px;padding:4px 14px;">
+                                        <span style="font-size:0.85rem;">{vis_icon}</span>
+                                        <span style="font-size:0.78rem;font-weight:700;color:{vis_color};
+                                                     text-transform:capitalize;">{vis}</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div style="display:flex;gap:2rem;margin-top:1rem;padding-top:0.8rem;
+                                        border-top:1px solid #F0EBFF;flex-wrap:wrap;align-items:center;">
+                                <div>
+                                    <div style="font-size:0.7rem;font-weight:600;color:#8B85A0;
+                                                text-transform:uppercase;letter-spacing:0.04em;">Owner</div>
+                                    <div style="font-size:0.88rem;font-weight:600;color:#221C33;margin-top:2px;">
+                                        {owner}</div>
+                                </div>
+                                <div>
+                                    <div style="font-size:0.7rem;font-weight:600;color:#8B85A0;
+                                                text-transform:uppercase;letter-spacing:0.04em;">Branch</div>
+                                    <div style="font-size:0.88rem;font-weight:600;color:#221C33;margin-top:2px;">
+                                        🌿 {branch}</div>
+                                </div>
+                                <div>
+                                    <div style="font-size:0.7rem;font-weight:600;color:#8B85A0;
+                                                text-transform:uppercase;letter-spacing:0.04em;">Last Activity</div>
+                                    <div style="font-size:0.88rem;font-weight:600;color:#221C33;margin-top:2px;">
+                                        {last_activity}</div>
+                                </div>
+                                <div style="margin-left:auto;">{url_html}</div>
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
         elif "runners" in insights and insights["runners"]:
-            st.dataframe(insights["runners"], use_container_width=True)
+            # Fallback: show runner pods
+            st.markdown("**GitLab Runner Pods**")
+            for r in insights["runners"]:
+                phase = r.get("phase", "Unknown")
+                phase_color = "#0D9456" if phase == "Running" else "#F79009"
+                st.markdown(
+                    f"<div style='padding:8px 12px;border-bottom:1px solid #F0EBFF;'>"
+                    f"<b style='color:#221C33;font-size:0.85rem;'>{r.get('name','')}</b> "
+                    f"<span style='color:{phase_color};font-weight:600;font-size:0.8rem;'>{phase}</span>"
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
         else:
-            st.info("No GitLab runners found or API not accessible.")
+            st.info("No GitLab data found or API not accessible.")
 
     large_spacer()
 
