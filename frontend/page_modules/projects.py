@@ -20,7 +20,9 @@ from utils.api_client import (
     list_projects as _api_list_projects,
     create_project as _api_create_project,
     deploy_project as _api_deploy_project,
+    get_project_app_url as _api_get_project_app_url,
     protect_branch as _api_protect_branch,
+    verify_branch_protection as _api_verify_branch_protection,
     update_stage as _api_update_stage,
     get_gitlab_pipeline as _api_get_gitlab_pipeline,
     get_gitlab_branches as _api_get_gitlab_branches,
@@ -139,6 +141,14 @@ def render_projects():
                     help="Port your application listens on",
                     key="deploy_port"
                 )
+                p_target_port = st.number_input(
+                    "Container Port (Target Port)",
+                    min_value=1,
+                    max_value=65535,
+                    value=5000,
+                    help="Port your application listens on inside the container (commonly 5000 for Flask, 3000 for Node, 8000 for Django)",
+                    key="deploy_target_port"
+                )
                 p_replicas = st.number_input(
                     "Replicas",
                     min_value=1,
@@ -153,6 +163,7 @@ def render_projects():
                 "app_name": p_app_name.strip() if p_app_name.strip() else None,
                 "namespace": p_namespace.strip() or "default",
                 "port": p_port,
+                "target_port": p_target_port,
                 "replicas": p_replicas,
                 "env_vars": {}
             }
@@ -347,20 +358,33 @@ def _render_project_card(proj: dict, current_user: str):
                 unsafe_allow_html=True,
             )
             
+            dep_info = _api_get_project_app_url(pid)
+            app_live_url = dep_info.get("url") if isinstance(dep_info, dict) else None
+
             dep_col1, dep_col2 = st.columns([2, 1])
             with dep_col1:
+                target_port_info = f" → {deployment.get('target_port', deployment.get('port', 8000))}" if deployment.get('target_port') else ""
                 st.markdown(
                     f"<div style='font-size:0.75rem;color:#8B85A0;'>"
                     f"<b>Namespace:</b> {deployment.get('namespace', 'default')} &nbsp;·&nbsp; "
-                    f"<b>Port:</b> {deployment.get('port', 8000)} &nbsp;·&nbsp; "
+                    f"<b>Port:</b> {deployment.get('port', 8000)}{target_port_info} &nbsp;·&nbsp; "
                     f"<b>Replicas:</b> {deployment.get('replicas', 1)}"
                     f"</div>",
                     unsafe_allow_html=True,
                 )
+                if app_live_url:
+                    st.markdown(
+                        f"<div style='margin-top:0.4rem;'>"
+                        f"<a href='{app_live_url}' target='_blank'>"
+                        f"<button style='background-color:#12B76A;border:none;color:white;padding:6px 14px;text-align:center;text-decoration:none;display:inline-block;font-size:13px;font-weight:600;border-radius:6px;cursor:pointer;'>"
+                        f"🌐 Open App ({app_live_url})</button></a>"
+                        f"</div>",
+                        unsafe_allow_html=True,
+                    )
             with dep_col2:
                 if st.button(
                     "🚀 Deploy to Kubernetes",
-                    key=f"deploy_{pid}",
+                    key=f"deploy_top_{pid}",
                     type="primary",
                     use_container_width=True,
                 ):
@@ -392,49 +416,56 @@ def _render_project_card(proj: dict, current_user: str):
                 "margin-bottom:0.3rem;'>🔒 Branch Protection</div>",
                 unsafe_allow_html=True,
             )
-            btn_label = "🔓 Unprotect" if protected else "🔒 Protect"
-            if st.button(
-                btn_label, key=f"protect_{pid}",
-                type="secondary" if protected else "primary",
-                use_container_width=True,
-            ):
-                try:
-                    res = _api_protect_branch(pid)
-                    if res.get("error"):
-                        st.error(f"GitLab: {res['error']}")
-                    else:
-                        state = "protected" if res["protected"] else "unprotected"
-                        st.success(f"Branch **{res['branch']}** is now {state}.")
-                        st.rerun()
-                except _requests.ConnectionError:
-                    st.error("Cannot reach the backend.")
-                except Exception as e:
-                    st.error(str(e))
-
-        # deployment button
-        with cc_right:
-            if deploy_configured:
-                st.markdown(
-                    "<div style='font-size:0.83rem;font-weight:700;color:#221C33;"
-                    "margin-bottom:0.3rem;'>🚀 ArgoCD Deployment</div>",
-                    unsafe_allow_html=True,
-                )
+            
+            # Add verification status
+            verify_col1, verify_col2 = st.columns([1, 1])
+            
+            with verify_col1:
+                btn_label = "🔓 Unprotect" if protected else "🔒 Protect"
                 if st.button(
-                    "🚀 Deploy to Kubernetes", key=f"deploy_{pid}",
-                    type="primary", use_container_width=True,
+                    btn_label, key=f"protect_{pid}",
+                    type="secondary" if protected else "primary",
+                    use_container_width=True,
                 ):
                     try:
-                        result = _api_deploy_project(pid, owner=current_user)
-                        if result.get("status") == "success":
-                            st.success(f"✅ Deployment initiated for **{proj['name']}**")
-                            st.info(result.get("message", "Check backend logs for details"))
+                        res = _api_protect_branch(pid)
+                        if res.get("error"):
+                            st.error(f"GitLab: {res['error']}")
                         else:
-                            st.error(result.get("message", "Deployment failed"))
+                            state = "protected" if res["protected"] else "unprotected"
+                            st.success(f"Branch **{res['branch']}** is now {state}.")
+                            st.rerun()
                     except _requests.ConnectionError:
                         st.error("Cannot reach the backend.")
                     except Exception as e:
-                        st.error(f"Deployment error: {e}")
-            else:
+                        st.error(str(e))
+            
+            with verify_col2:
+                if st.button(
+                    "🔍 Verify Status", key=f"verify_{pid}",
+                    type="secondary",
+                    use_container_width=True,
+                    help="Check actual GitLab branch protection status"
+                ):
+                    try:
+                        res = _api_verify_branch_protection(pid)
+                        if res.get("error"):
+                            st.warning(f"⚠️ {res['error']}")
+                        else:
+                            actual_status = "Protected ✅" if res["protected"] else "Unprotected ❌"
+                            if res["synced"]:
+                                st.success(f"Branch **{res['branch']}** is **{actual_status}** (synced)")
+                            else:
+                                st.info(f"Status updated: Branch **{res['branch']}** is **{actual_status}** in GitLab")
+                            st.rerun()
+                    except _requests.ConnectionError:
+                        st.error("Cannot reach the backend.")
+                    except Exception as e:
+                        st.error(str(e))
+
+        # stage update (only shown if deployment not configured)
+        with cc_right:
+            if not deploy_configured:
                 st.markdown(
                     "<div style='font-size:0.83rem;font-weight:700;color:#221C33;"
                     "margin-bottom:0.3rem;'>🔄 Update Stage</div>",

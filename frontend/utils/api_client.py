@@ -261,9 +261,26 @@ def deploy_project(project_id: str, owner: str = "") -> dict:
     return resp.json()
 
 
+def get_project_app_url(project_id: str) -> dict:
+    """GET /projects/{project_id}/url — fetch live deployed web app URL."""
+    try:
+        resp = requests.get(_url(f"/projects/{project_id}/url"), timeout=15)
+        resp.raise_for_status()
+        return resp.json()
+    except Exception:
+        return {"url": None}
+
+
 def protect_branch(project_id: str) -> dict:
     """POST /projects/{id}/protect-branch — toggle branch protection."""
     resp = requests.post(_url(f"/projects/{project_id}/protect-branch"), json={}, timeout=10)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def verify_branch_protection(project_id: str) -> dict:
+    """GET /projects/{id}/verify-branch-protection — verify actual GitLab protection status."""
+    resp = requests.get(_url(f"/projects/{project_id}/verify-branch-protection"), timeout=10)
     resp.raise_for_status()
     return resp.json()
 
