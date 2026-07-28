@@ -31,16 +31,16 @@ def _fetch_user_projects(username: str) -> list:
         return []
 
 
-def _fetch_component_summary() -> tuple[int, int]:
-    """Returns (deployed_count, total_count)."""
+def _fetch_component_summary(username: str) -> tuple[int, int, list]:
+    """Returns (deployed_count, total_count, component_list)."""
     try:
-        r = _req.get(f"{BASE_URL}/components", timeout=6)
+        r = _req.get(f"{BASE_URL}/components", params={"owner": username}, timeout=6)
         r.raise_for_status()
         comps = r.json()
         deployed = sum(1 for c in comps if c.get("status") == "deployed")
-        return deployed, len(comps)
+        return deployed, len(comps), comps
     except Exception:
-        return 0, 0
+        return 0, 0, []
 
 
 def render_settings():
@@ -149,12 +149,21 @@ def render_settings():
     )
 
     health          = _fetch_backend_health()
-    deployed, total = _fetch_component_summary()
+    deployed, total, comp_list = _fetch_component_summary(username)
     user_projects   = _fetch_user_projects(username)
 
     backend_ok = bool(health)
     b_color    = "#12B76A" if backend_ok else "#EF4444"
     b_label    = "Online" if backend_ok else "Offline"
+
+    # Progress percentage for components
+    progress_pct = int((deployed / total * 100) if total > 0 else 0)
+    if progress_pct == 100:
+        prog_color = "#12B76A"
+    elif progress_pct >= 50:
+        prog_color = "#F79009"
+    else:
+        prog_color = "#7C3AED"
 
     st.markdown(
         f"""
@@ -173,9 +182,13 @@ def render_settings():
                       padding:1rem 1.2rem;">
             <div style="font-size:0.75rem;color:#8B85A0;font-weight:600;
                         text-transform:uppercase;letter-spacing:0.05em;">Components</div>
-            <div style="font-size:1.4rem;font-weight:800;color:#221C33;
+            <div style="font-size:1.4rem;font-weight:800;color:{prog_color};
                         margin-top:4px;">{deployed} / {total}</div>
             <div style="font-size:0.72rem;color:#B8B2CE;margin-top:2px;">deployed</div>
+            <div style="margin-top:6px;background:#F0EBFF;border-radius:6px;height:6px;overflow:hidden;">
+              <div style="width:{progress_pct}%;height:100%;background:{prog_color};
+                          border-radius:6px;transition:width 0.5s;"></div>
+            </div>
           </div>
           <div style="background:#fff;border:1px solid #E0D8F5;border-radius:12px;
                       padding:1rem 1.2rem;">
@@ -190,6 +203,45 @@ def render_settings():
         """,
         unsafe_allow_html=True,
     )
+
+    # ── Component Breakdown ────────────────────────────────────────────────────
+    if comp_list:
+        _COMP_ICONS = {
+            "k8s": "☸️", "kubernetes": "☸️", "longhorn": "💾", "gitlab": "🦊",
+            "argocd": "🐙", "sonarqube": "🧪", "monitoring": "📈",
+            "bootstrap": "🚀", "preflight": "✅",
+        }
+        _STATUS_STYLES = {
+            "deployed":  ("#0D9456", "#E7F9F0"),
+            "running":   ("#1D4ED8", "#EFF6FF"),
+            "failed":    ("#DC2626", "#FEF2F2"),
+            "remaining": ("#8B85A0", "#F5F3FA"),
+        }
+
+        comp_cards_html = ""
+        for c in comp_list:
+            cname  = c.get("name", "unknown")
+            status = c.get("status", "remaining")
+            icon   = _COMP_ICONS.get(cname, "📦")
+            s_color, s_bg = _STATUS_STYLES.get(status, ("#8B85A0", "#F5F3FA"))
+
+            comp_cards_html += (
+                f'<div style="display:inline-flex;align-items:center;gap:8px;'
+                f'background:{s_bg};border:1px solid {s_color}25;'
+                f'border-radius:10px;padding:6px 14px;margin:4px;">'
+                f'<span style="font-size:1rem;">{icon}</span>'
+                f'<span style="font-weight:700;font-size:0.82rem;color:#221C33;">{cname.title()}</span>'
+                f'<span style="width:8px;height:8px;border-radius:50%;background:{s_color};"></span>'
+                f'<span style="font-size:0.72rem;font-weight:600;color:{s_color};'
+                f'text-transform:capitalize;">{status}</span>'
+                f'</div>'
+            )
+
+        st.markdown(
+            f'<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:1rem;">'
+            f'{comp_cards_html}</div>',
+            unsafe_allow_html=True,
+        )
 
     # ── My Projects quick list ─────────────────────────────────────────────────
     if user_projects:

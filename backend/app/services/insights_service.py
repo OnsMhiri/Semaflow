@@ -42,12 +42,19 @@ class InsightsService:
             ["ssh", "-i", key_path,
              "-o", "StrictHostKeyChecking=no",
              "-o", "UserKnownHostsFile=/dev/null",
+             "-o", "LogLevel=ERROR",
              "-o", "ConnectTimeout=8",
              f"{ssh_user}@{cp_ip}", cmd],
             capture_output=True, text=True, timeout=timeout,
         )
         stdout = r.stdout.strip()
         stderr = r.stderr.strip()
+        # Filter out common SSH warning lines that pollute error messages
+        if stderr:
+            stderr = "\n".join(
+                line for line in stderr.splitlines()
+                if not line.startswith("Warning: Permanently added")
+            ).strip()
         if r.returncode == 0:
             return 0, stdout
         else:
