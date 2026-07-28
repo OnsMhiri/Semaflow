@@ -172,7 +172,7 @@ class HealthService:
         """
         Verify SonarQube pod is running and service exists.
         """
-        rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get pods -n sonarqube -l app=sonarqube --field-selector=status.phase=Running -o name")
+        rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get pods -n sonarqube -l app.kubernetes.io/name=sonarqube --field-selector=status.phase=Running -o name")
         if rc != 0:
              return {"verified": False, "error": "Failed to check pods", "details": out}
              

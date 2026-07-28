@@ -64,11 +64,28 @@ def render_projects():
     )
 
     st.info(
-        "**How to use this:**\n"
-        "1. Create a repository in your GitLab instance.\n"
-        "2. Push your application code and a `.gitlab-ci.yml` pipeline file to the repository.\n"
-        "3. Enter the Project Name and Repository URL below. We will automatically detect your branches.\n"
-        "4. Create the project here to monitor its CI/CD pipeline and enforce branch protection."
+        "**How to use this — Step by Step:**\n\n"
+        "1️⃣ **Create a repository in GitLab**  \n"
+        "   • Go to your GitLab instance and create a new project/repository  \n"
+        "   • Copy the repository URL (HTTPS or SSH) once it's created  \n\n"
+        "2️⃣ **Push your application code**  \n"
+        "   • Clone the repo locally: `git clone <repo-url>`  \n"
+        "   • Add your application source code and commit it  \n"
+        "   • Create a `.gitlab-ci.yml` file in the root of your repository  \n"
+        "   • This file defines your CI/CD pipeline stages (build, test, deploy, etc.)  \n"
+        "   • Push everything to GitLab: `git push origin main`  \n\n"
+        "3️⃣ **Enter project details below**  \n"
+        "   • **Project Name** — a friendly name to identify this project in the dashboard  \n"
+        "   • **Repository URL** — paste the GitLab repository URL you copied earlier  \n"
+        "   • We will automatically detect branches from your repository  \n"
+        "   • If no branches are detected (empty repo), you can type the branch name manually  \n\n"
+        "4️⃣ **Create the project**  \n"
+        "   • Click **Create Project** to register it in the dashboard  \n"
+        "   • This enables you to:  \n"
+        "     • Monitor live CI/CD pipeline status from the GitLab API  \n"
+        "     • Enforce branch protection (prevent direct pushes to main/master)  \n"
+        "     • Optionally configure automatic deployment to Kubernetes via ArgoCD  \n\n"
+        "💡 **Tip:** Make sure your GitLab instance is reachable from this dashboard for pipeline monitoring and branch protection features to work."
     )
 
     # We use a container instead of st.form to allow dynamic fetching of branches
