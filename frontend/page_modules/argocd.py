@@ -69,8 +69,17 @@ def render_argocd():
     # ── action bar ─────────────────────────────────────────────────────────────
     _, c2, c3 = st.columns([3, 1, 1])
     with c2:
-        if status == "deployed" and st.button("Open Web UI", use_container_width=True):
-            st.info("Navigate to http://<argocd-worker-ip> in your browser.")
+        if status == "deployed":
+            try:
+                from utils.api_client import get_tool_credentials
+                creds = get_tool_credentials("argocd")
+                url = creds.get("url", "")
+                if url and "error" not in creds:
+                    st.link_button("Open Web UI 🔗", url, use_container_width=True)
+                else:
+                    st.button("Open Web UI", use_container_width=True, disabled=True, help="URL not available yet")
+            except Exception:
+                st.button("Open Web UI", use_container_width=True, disabled=True)
     with c3:
         if status not in ("deployed", "running"):
             if st.button("Deploy ArgoCD", type="primary", use_container_width=True, disabled=not is_unlocked):

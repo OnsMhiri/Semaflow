@@ -130,27 +130,46 @@ class InsightsService:
             return {"error": "Parse error", "details": str(e)}
 
     def get_sonarqube_insights(self) -> Dict[str, Any]:
-        """Fetch SonarQube Projects — discovers service IP via kubectl."""
+        """Fetch SonarQube Projects — uses NodePort for reliable access."""
         inv = self.inv_service.read_inventory()
         password = inv.get("all", {}).get("vars", {}).get("sonarqube_admin_password", "admin")
         user = inv.get("all", {}).get("vars", {}).get("sonarqube_admin_user", "admin")
         
-        # Dynamically discover the SonarQube service ClusterIP via kubectl
+        # Build list of URLs to try, starting with the most reliable
+        service_urls = []
+        
+        # 1. Try NodePort approach: get worker IP + NodePort (most reliable)
+        try:
+            # Get any worker IP from inventory
+            workers = inv["all"]["children"]["k8s_cluster"]["children"]["workers"]["hosts"]
+            worker_name = next(iter(workers))
+            worker_ip = workers[worker_name]["ansible_host"]
+            
+            # Get the NodePort via kubectl
+            np_cmd = (
+                "KUBECONFIG=~/.kube/config kubectl get svc sonarqube-sonarqube "
+                "-n sonarqube -o jsonpath='{.spec.ports[0].nodePort}'"
+            )
+            rc, np = self._ssh(np_cmd)
+            if rc == 0 and np.strip().strip("'"):
+                clean_np = np.strip().strip("'")
+                service_urls.append(f"http://{worker_ip}:{clean_np}")
+        except (KeyError, StopIteration, TypeError):
+            pass
+        
+        # 2. Try ClusterIP (discovered dynamically)
         svc_cmd = (
-            "KUBECONFIG=~/.kube/config kubectl get svc -n sonarqube "
-            "-o jsonpath='{.items[0].spec.clusterIP}'"
+            "KUBECONFIG=~/.kube/config kubectl get svc sonarqube-sonarqube "
+            "-n sonarqube -o jsonpath='{.spec.clusterIP}'"
         )
         rc, svc_ip = self._ssh(svc_cmd)
-        
-        service_urls = []
-        if rc == 0 and svc_ip and svc_ip not in ("None", "", "''"):
+        if rc == 0 and svc_ip and svc_ip.strip().strip("'") not in ("None", "", "''"):
             clean_ip = svc_ip.strip().strip("'")
             service_urls.append(f"http://{clean_ip}:9000")
         
-        # Add fallback URLs
+        # 3. Fallback DNS names
         service_urls.extend([
             "http://sonarqube-sonarqube.sonarqube.svc.cluster.local:9000",
-            "http://localhost:9000",
         ])
         
         last_error = ""
@@ -158,17 +177,20 @@ class InsightsService:
             cmd = (
                 f"curl -s --connect-timeout 5 -m 15 "
                 f"-u {user}:{password} "
-                f"{base_url}/api/projects/search"
+                f"'{base_url}/api/projects/search'"
             )
             rc, out = self._ssh(cmd)
             
             if rc != 0:
-                last_error = out
+                last_error = out or f"curl failed for {base_url}"
                 continue
             
             # SonarQube may return HTML if it's still starting up
             stripped = out.strip()
-            if not stripped or stripped.startswith("<!") or stripped.startswith("<html"):
+            if not stripped:
+                last_error = f"Empty response from {base_url}"
+                continue
+            if stripped.startswith("<!") or stripped.startswith("<html"):
                 last_error = "SonarQube is still starting up. Please wait a moment and try again."
                 continue
             
@@ -188,7 +210,7 @@ class InsightsService:
                     })
                 return {"projects": projects, "total": data.get("paging", {}).get("total", 0)}
             except json.JSONDecodeError:
-                last_error = "SonarQube returned an unexpected response. It may still be initializing."
+                last_error = f"Non-JSON response from {base_url}: {stripped[:100]}"
                 continue
             except Exception as e:
                 last_error = str(e)
