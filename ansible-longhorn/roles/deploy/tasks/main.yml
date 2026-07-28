@@ -23,6 +23,14 @@
   failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
   when: longhorn_installed.rc != 0
 
+- name: Compute replica count from number of worker nodes
+  set_fact:
+    longhorn_replica_count: "{{ groups['workers'] | length }}"
+
+- name: Display dynamic replica count
+  debug:
+    msg: "Longhorn replica count set to {{ longhorn_replica_count }} (based on {{ groups['workers'] | length }} worker nodes)"
+
 - name: Install/upgrade Longhorn via Helm
   command: >
     helm upgrade --install {{ longhorn_helm_release_name }}

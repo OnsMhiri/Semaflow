@@ -2,6 +2,14 @@ prometheus:
   prometheusSpec:
     nodeSelector:
       monitoring: "true"
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: {{ prometheus_storage_class }}
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: {{ prometheus_storage_size }}
   service:
     type: NodePort
     nodePort: {{ prometheus_nodeport }}
@@ -9,6 +17,10 @@ prometheus:
 grafana:
   nodeSelector:
     monitoring: "true"
+  persistence:
+    enabled: true
+    storageClassName: {{ prometheus_storage_class }}
+    size: {{ grafana_storage_size }}
   service:
     type: NodePort
     nodePort: {{ grafana_nodeport }}

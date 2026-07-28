@@ -402,7 +402,7 @@ def render_login():
             """,
             unsafe_allow_html=True,
         )
-        with st.form("signup_form", clear_on_submit=False):
+        with st.form("signup_form", clear_on_submit=True):
             col_a, col_b = st.columns(2)
             with col_a:
                 full_name = st.text_input("Full Name", placeholder="Jane Smith", key="signup_fullname")

@@ -8,7 +8,7 @@ import time
 import requests as _requests
 import streamlit as st
 
-from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card
+from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card, metric_card
 from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health, get_tool_insights
 
 
@@ -132,10 +132,102 @@ def render_sonarqube():
                     
         insights = st.session_state.get("sonar_insights", {})
         if "error" in insights:
-            st.error(f"Could not load insights: {insights['error']}")
-        elif "projects" in insights and insights["projects"]:
-            st.metric("Total Projects", insights.get("total", len(insights["projects"])))
-            st.dataframe(insights["projects"], use_container_width=True)
+            err_msg = insights['error']
+            # Detect startup / connectivity issues and show a friendlier message
+            if "starting up" in err_msg.lower() or "initializing" in err_msg.lower():
+                st.warning("⏳ SonarQube is still starting up. Please wait a minute and click **Refresh Insights**.", icon="⏳")
+            elif "connect" in err_msg.lower() or "timeout" in err_msg.lower():
+                st.warning("🔌 Cannot reach SonarQube API. The service may still be initializing after deployment. Try again in a moment.", icon="🔌")
+            else:
+                st.error(f"Could not load insights: {err_msg}")
+        elif "projects" in insights:
+            projects = insights["projects"]
+            total = insights.get("total", len(projects))
+
+            if total == 0:
+                # Freshly deployed — no projects yet
+                st.markdown(
+                    """
+                    <div style="background:#F0EBFF;border:1px solid #D4C5F5;border-radius:14px;
+                                padding:1.5rem 2rem;text-align:center;margin:1rem 0;">
+                        <div style="font-size:2rem;margin-bottom:0.5rem;">🧪</div>
+                        <div style="font-weight:700;color:#3D3560;font-size:1rem;margin-bottom:0.3rem;">
+                            No Projects Yet</div>
+                        <div style="font-size:0.85rem;color:#8B85A0;">
+                            SonarQube is ready! Create a project and run your first analysis to see results here.</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            else:
+                # ── Summary metrics ───────────────────────────────────
+                public = sum(1 for p in projects if p.get("visibility", "").lower() == "public")
+                private = total - public
+                analyzed = sum(1 for p in projects if p.get("lastAnalysisDate", "Never") != "Never")
+
+                m1, m2, m3, m4 = st.columns(4)
+                with m1:
+                    metric_card("Total Projects", str(total), subtitle="Registered in SonarQube")
+                with m2:
+                    metric_card("Analyzed", str(analyzed), subtitle="With at least 1 scan", badge_text="Active" if analyzed > 0 else "None", badge_kind="green" if analyzed > 0 else "muted")
+                with m3:
+                    metric_card("Public", str(public), subtitle="Visible to everyone")
+                with m4:
+                    metric_card("Private", str(private), subtitle="Restricted access")
+
+                small_spacer()
+
+                # ── Individual project cards ──────────────────────────
+                for proj in projects:
+                    vis = proj.get("visibility", "unknown")
+                    if vis.lower() == "public":
+                        vis_color, vis_bg, vis_icon = "#0D9456", "#E7F9F0", "🌐"
+                    else:
+                        vis_color, vis_bg, vis_icon = "#7C3AED", "#F0EBFF", "🔒"
+
+                    last_analysis = proj.get("lastAnalysisDate", "Never")
+                    if last_analysis != "Never" and "T" in str(last_analysis):
+                        last_analysis = str(last_analysis).replace("T", " ").split("+")[0]
+
+                    st.markdown(
+                        f"""
+                        <div style="background:#FFFFFF;border:1px solid #E0D8F5;border-radius:14px;
+                                    padding:1rem 1.4rem;margin-bottom:0.8rem;
+                                    box-shadow:0 2px 8px rgba(80,30,160,0.06);">
+                            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.8rem;">
+                                <div style="display:flex;align-items:center;gap:0.8rem;">
+                                    <div style="width:38px;height:38px;border-radius:10px;
+                                                background:linear-gradient(135deg,#7C3AED,#5B21B6);
+                                                display:flex;align-items:center;justify-content:center;
+                                                color:#FFF;font-size:1.1rem;flex-shrink:0;">🧪</div>
+                                    <div>
+                                        <div style="font-weight:700;color:#1A1433;font-size:0.95rem;
+                                                    letter-spacing:-0.01em;">{proj.get('name', 'unknown')}</div>
+                                        <div style="font-size:0.75rem;color:#8B85A0;margin-top:2px;
+                                                    font-family:monospace;">{proj.get('key', '')}</div>
+                                    </div>
+                                </div>
+                                <div style="display:inline-flex;align-items:center;gap:6px;
+                                            background:{vis_bg};border:1px solid {vis_color}30;
+                                            border-radius:20px;padding:4px 14px;">
+                                    <span style="font-size:0.85rem;">{vis_icon}</span>
+                                    <span style="font-size:0.78rem;font-weight:700;color:{vis_color};
+                                                 text-transform:capitalize;">{vis}</span>
+                                </div>
+                            </div>
+                            <div style="display:flex;gap:2rem;margin-top:1rem;padding-top:0.8rem;
+                                        border-top:1px solid #F0EBFF;flex-wrap:wrap;">
+                                <div>
+                                    <div style="font-size:0.7rem;font-weight:600;color:#8B85A0;
+                                                text-transform:uppercase;letter-spacing:0.04em;">Last Analysis</div>
+                                    <div style="font-size:0.9rem;font-weight:600;color:#221C33;margin-top:2px;">
+                                        {"✅ " + last_analysis if last_analysis != "Never" else "⏳ No analysis yet"}</div>
+                                </div>
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
         else:
             st.info("No SonarQube projects found or SonarQube API not accessible.")
 

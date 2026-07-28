@@ -8,7 +8,7 @@ import time
 import requests as _requests
 import streamlit as st
 
-from components import page_header, status_badge, console_logs, large_spacer, alert_card, small_spacer
+from components import page_header, status_badge, console_logs, large_spacer, alert_card, small_spacer, metric_card
 from utils.api_client import deploy_component, get_component, get_job_logs, get_gate_status, verify_health, get_tool_insights
 
 
@@ -126,7 +126,87 @@ def render_longhorn():
         if "error" in insights:
             st.error(f"Could not load insights: {insights['error']}")
         elif "volumes" in insights and insights["volumes"]:
-            st.dataframe(insights["volumes"], use_container_width=True)
+            vols = insights["volumes"]
+
+            # ── Summary metrics row ───────────────────────────────────
+            total_capacity = sum(v.get("size_gb", 0) for v in vols)
+            total_used = sum(v.get("actual_size_gb", 0) for v in vols)
+            healthy = sum(1 for v in vols if v.get("state", "").lower() in ("attached", "detached", "healthy"))
+
+            m1, m2, m3, m4 = st.columns(4)
+            with m1:
+                metric_card("Total Volumes", str(len(vols)), subtitle="Provisioned PVCs")
+            with m2:
+                metric_card("Total Capacity", f"{total_capacity:.1f} Gi", subtitle="Provisioned storage")
+            with m3:
+                metric_card("Actual Usage", f"{total_used:.2f} Gi", subtitle="Consumed on disk")
+            with m4:
+                badge_kind = "green" if healthy == len(vols) else "orange"
+                metric_card("Healthy", f"{healthy}/{len(vols)}", badge_text="All OK" if healthy == len(vols) else "Degraded", badge_kind=badge_kind)
+
+            small_spacer()
+
+            # ── Individual volume cards ───────────────────────────────
+            for vol in vols:
+                state = vol.get("state", "Unknown")
+                state_lower = state.lower()
+                if state_lower in ("attached", "healthy", "active"):
+                    state_color, state_bg = "#0D9456", "#E7F9F0"
+                elif state_lower in ("detached",):
+                    state_color, state_bg = "#1D4ED8", "#EFF6FF"
+                elif state_lower in ("fault", "error", "degraded"):
+                    state_color, state_bg = "#DC2626", "#FEF2F2"
+                else:
+                    state_color, state_bg = "#7C3AED", "#F0EBFF"
+
+                created = vol.get("created_at", "Unknown")
+                if "T" in str(created):
+                    created = str(created).replace("T", " ").split(".")[0]
+
+                st.markdown(
+                    f"""
+                    <div style="background:#FFFFFF;border:1px solid #E0D8F5;border-radius:14px;
+                                padding:1rem 1.4rem;margin-bottom:0.8rem;
+                                box-shadow:0 2px 8px rgba(80,30,160,0.06);">
+                        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.8rem;">
+                            <div style="display:flex;align-items:center;gap:0.8rem;">
+                                <div style="width:38px;height:38px;border-radius:10px;
+                                            background:linear-gradient(135deg,#7C3AED,#5B21B6);
+                                            display:flex;align-items:center;justify-content:center;
+                                            color:#FFF;font-size:1.1rem;flex-shrink:0;">💾</div>
+                                <div>
+                                    <div style="font-weight:700;color:#1A1433;font-size:0.95rem;
+                                                letter-spacing:-0.01em;word-break:break-all;">{vol.get('name', 'unknown')}</div>
+                                    <div style="font-size:0.75rem;color:#8B85A0;margin-top:2px;">Created {created}</div>
+                                </div>
+                            </div>
+                            <div style="display:inline-flex;align-items:center;gap:6px;
+                                        background:{state_bg};border:1px solid {state_color}30;
+                                        border-radius:20px;padding:4px 14px;">
+                                <span style="width:8px;height:8px;border-radius:50%;background:{state_color};"></span>
+                                <span style="font-size:0.78rem;font-weight:700;color:{state_color};
+                                             text-transform:capitalize;">{state}</span>
+                            </div>
+                        </div>
+                        <div style="display:flex;gap:2rem;margin-top:1rem;padding-top:0.8rem;
+                                    border-top:1px solid #F0EBFF;flex-wrap:wrap;">
+                            <div>
+                                <div style="font-size:0.7rem;font-weight:600;color:#8B85A0;
+                                            text-transform:uppercase;letter-spacing:0.04em;">Provisioned</div>
+                                <div style="font-size:1.05rem;font-weight:700;color:#221C33;margin-top:2px;">
+                                    {vol.get('size_gb', 0):.1f} <span style="font-size:0.8rem;color:#8B85A0;">Gi</span></div>
+                            </div>
+                            <div>
+                                <div style="font-size:0.7rem;font-weight:600;color:#8B85A0;
+                                            text-transform:uppercase;letter-spacing:0.04em;">Actual Usage</div>
+                                <div style="font-size:1.05rem;font-weight:700;color:#221C33;margin-top:2px;">
+                                    {vol.get('actual_size_gb', 0):.2f} <span style="font-size:0.8rem;color:#8B85A0;">Gi</span></div>
+                            </div>
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
         else:
             st.info("No Longhorn volumes found or Longhorn API not accessible.")
 

@@ -16,7 +16,8 @@ longhorn_helm_release_name: "longhorn"
 longhorn_helm_chart: "longhorn/longhorn"
 
 # ---- Replication ----
-longhorn_replica_count: 2
+# longhorn_replica_count is computed dynamically at deploy time
+# based on the number of worker nodes (see roles/deploy/tasks/main.yml)
 
 # ---- Service exposure ----
 longhorn_frontend_svc: "longhorn-frontend"

@@ -114,27 +114,54 @@ class InsightsService:
         password = inv.get("all", {}).get("vars", {}).get("sonarqube_admin_password", "admin")
         user = inv.get("all", {}).get("vars", {}).get("sonarqube_admin_user", "admin")
         
-        cmd = f"curl -s -u {user}:{password} http://sonarqube-sonarqube.sonarqube.svc.cluster.local:9000/api/projects/search"
-        rc, out = self._ssh(cmd)
-        if rc != 0:
-            return {"error": "Failed to query SonarQube API", "details": out}
+        # Try internal K8s service URL first, then fall back to NodePort
+        service_urls = [
+            "http://sonarqube-sonarqube.sonarqube.svc.cluster.local:9000",
+            "http://localhost:9000",
+        ]
         
-        try:
-            data = json.loads(out)
-            if "errors" in data:
-                 return {"error": "SonarQube API returned error", "details": data.get("errors")}
-                 
-            projects = []
-            for p in data.get("components", []):
-                projects.append({
-                    "key": p.get("key"),
-                    "name": p.get("name"),
-                    "visibility": p.get("visibility", "unknown"),
-                    "lastAnalysisDate": p.get("lastAnalysisDate", "Never")
-                })
-            return {"projects": projects, "total": data.get("paging", {}).get("total", 0)}
-        except Exception as e:
-            return {"error": "Parse error", "details": str(e)}
+        last_error = ""
+        for base_url in service_urls:
+            cmd = (
+                f"curl -s --connect-timeout 5 -m 15 "
+                f"-u {user}:{password} "
+                f"{base_url}/api/projects/search"
+            )
+            rc, out = self._ssh(cmd)
+            
+            if rc != 0:
+                last_error = out
+                continue
+            
+            # SonarQube may return HTML if it's still starting up
+            stripped = out.strip()
+            if not stripped or stripped.startswith("<!") or stripped.startswith("<html"):
+                last_error = "SonarQube is still starting up. Please wait a moment and try again."
+                continue
+            
+            try:
+                data = json.loads(stripped)
+                if "errors" in data:
+                    last_error = str(data.get("errors"))
+                    continue
+                     
+                projects = []
+                for p in data.get("components", []):
+                    projects.append({
+                        "key": p.get("key"),
+                        "name": p.get("name"),
+                        "visibility": p.get("visibility", "unknown"),
+                        "lastAnalysisDate": p.get("lastAnalysisDate", "Never")
+                    })
+                return {"projects": projects, "total": data.get("paging", {}).get("total", 0)}
+            except json.JSONDecodeError:
+                last_error = "SonarQube returned an unexpected response. It may still be initializing."
+                continue
+            except Exception as e:
+                last_error = str(e)
+                continue
+        
+        return {"error": f"Failed to query SonarQube API: {last_error}"}
 
     def get_gitlab_insights(self) -> Dict[str, Any]:
         """Fetch GitLab runners."""
