@@ -7,6 +7,7 @@ Verifies SSH connectivity and system requirements on all VMs before installing a
 ```
 ansible-bootstrap/
 ├── ansible.cfg
+├── setup_ssh_keys.sh         Auto SSH key generation & VM deployment script
 ├── roles/
 │   ├── connectivity_check/   Ping + sudo verification
 │   └── system_info/          OS, RAM, CPU, disk check
@@ -15,16 +16,18 @@ ansible-bootstrap/
 
 ## What it does
 
-1. **connectivity_check** → SSH ping + sudo access test on all nodes
-2. **system_info** → Displays OS/RAM/CPU/disk and verifies K8s minimums (2GB RAM, 2 CPUs)
+1. **Automatic SSH Key Setup (`setup_ssh_keys.sh`)**:
+   - Generates PC SSH RSA key pair (`~/.ssh/id_rsa`) if missing.
+   - Reads target node IPs from `inventory/hosts.yml`.
+   - Copies public key to all VMs (`ssh-copy-id root@<IP>`).
+   - Configures target permissions (`chmod 700 /root/.ssh` and `chmod 600 /root/.ssh/authorized_keys`).
+   - Enables root SSH access (`PermitRootLogin yes`) and restarts SSH service.
+2. **connectivity_check** → SSH ping + sudo access test on all nodes.
+3. **system_info** → Displays OS/RAM/CPU/disk and verifies K8s minimums (2GB RAM, 2 CPUs).
 
 ## Usage
 
-Run this **before** any tool installation:
+When you click **Run Bootstrap** in the UI (or run `run_ansible_bootstrap.sh`), SSH setup runs automatically before the Ansible playbook!
 
-```bash
-cd ansible-bootstrap
-ansible-playbook site.yml
-```
 
-If all nodes pass, you are ready to proceed with `ansible-k8s`.
+

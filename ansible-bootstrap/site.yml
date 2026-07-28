@@ -1,6 +1,30 @@
 ---
 # Playbook - Bootstrap: verify connectivity and prepare all nodes
 
+- name: Prepare local SSH environment & host keys
+  hosts: localhost
+  connection: local
+  gather_facts: no
+  tasks:
+    - name: Ensure ~/.ssh directory exists on local controller
+      file:
+        path: "{{ lookup('env', 'HOME') }}/.ssh"
+        state: directory
+        mode: '0700'
+
+    - name: Generate SSH key pair on local controller if missing
+      openssh_keypair:
+        path: "{{ lookup('env', 'HOME') }}/.ssh/id_rsa"
+        type: rsa
+        size: 4096
+
+    - name: Scan SSH host keys of all cluster nodes dynamically from inventory
+      shell: "ssh-keyscan -H {{ hostvars[item]['ansible_host'] }} >> {{ lookup('env', 'HOME') }}/.ssh/known_hosts 2>/dev/null || true"
+      loop: "{{ groups['k8s_cluster'] }}"
+      ignore_errors: yes
+      changed_when: false
+      when: groups['k8s_cluster'] is defined
+
 - name: Verify SSH connectivity to all VMs
   hosts: k8s_cluster
   become: yes
@@ -13,3 +37,4 @@
   become: yes
   roles:
     - system_info
+
