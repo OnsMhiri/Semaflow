@@ -27,9 +27,7 @@ else
 fi
 
 echo ""
-echo "--- Your Public Key (PC) ---"
-cat "$PUB_KEY"
-echo "----------------------------"
+echo " Your Public Key (PC) has been copied successfully "
 echo ""
 
 # --------------------------------------------------
