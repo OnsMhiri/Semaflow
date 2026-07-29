@@ -34,7 +34,7 @@
   when: k8s_node_name is defined and k8s_node_name.stdout != ""
 
 - name: Label target node for SonarQube scheduling
-  command: kubectl label node {{ actual_node_name }} role=sonarqube --overwrite
+  command: kubectl label node {{ actual_node_name }} sonarqube=true --overwrite
   delegate_to: "{{ groups['control_plane'][0] }}"
   when: actual_node_name is defined
   changed_when: true
