@@ -1,10 +1,12 @@
 ---
 # Playbook - Bootstrap: verify connectivity and prepare all nodes
+# Works with password-based authentication (CloudStack) or key-based (Vagrant)
 
 - name: Prepare local SSH environment & host keys
   hosts: localhost
   connection: local
   gather_facts: no
+  become: no
   tasks:
     - name: Ensure ~/.ssh directory exists on local controller
       file:
