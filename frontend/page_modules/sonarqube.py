@@ -8,8 +8,8 @@ import time
 import requests as _requests
 import streamlit as st
 
-from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card, metric_card
-from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health, get_tool_insights
+from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card, metric_card, credentials_card
+from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health, get_tool_insights, get_tool_credentials
 
 
 def _status_banner(comp):
@@ -116,6 +116,16 @@ def render_sonarqube():
                 st.success("✅ SonarQube is running and accessible.")
             else:
                 st.error(f"❌ Health check failed: {verify_res.get('error', 'Unknown error')}")
+    
+    # ── Credentials Display ───────────────────────────────────────────────────
+    if status == "deployed":
+        st.markdown("### 🔑 Access Credentials")
+        try:
+            creds = get_tool_credentials("sonarqube")
+            credentials_card(creds)
+        except Exception as exc:
+            st.error(f"Could not load credentials: {str(exc)}")
+        small_spacer()
     
     # ── Node Selector (before deployment) ─────────────────────────────────────
     if status == "remaining" and is_unlocked:

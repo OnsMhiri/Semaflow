@@ -360,9 +360,12 @@ def get_credentials(component: str) -> dict:
         }
         
     elif component == "monitoring":
-        rc, np = ssh_cp("KUBECONFIG=~/.kube/config kubectl get svc monitoring-grafana -n monitoring -o jsonpath='{.spec.ports[?(@.name==\"http-web\")].nodePort}'")
+        rc_grafana, np_grafana = ssh_cp("KUBECONFIG=~/.kube/config kubectl get svc monitoring-grafana -n monitoring -o jsonpath='{.spec.ports[?(@.name==\"http-web\")].nodePort}'")
+        rc_prom, np_prom = ssh_cp("KUBECONFIG=~/.kube/config kubectl get svc monitoring-kube-prometheus-prometheus -n monitoring -o jsonpath='{.spec.ports[0].nodePort}'")
+        
         return {
-            "url": f"http://{cp_ip}:{np}" if rc == 0 else f"http://{cp_ip}:<nodeport>",
+            "url": f"http://{cp_ip}:{np_grafana}" if rc_grafana == 0 else f"http://{cp_ip}:<nodeport>",
+            "prometheus_url": f"http://{cp_ip}:{np_prom}" if rc_prom == 0 else f"http://{cp_ip}:9090",
             "username": "admin",
             "password": "prom-operator",
         }

@@ -398,6 +398,27 @@ def _render_project_card(proj: dict, current_user: str):
                         f"</div>",
                         unsafe_allow_html=True,
                     )
+                    
+                    # Display credentials for deployed app
+                    st.markdown("<br>", unsafe_allow_html=True)
+                    try:
+                        from utils.api_client import get_tool_credentials
+                        app_creds = get_tool_credentials(proj['name'])
+                        if app_creds and "error" not in app_creds:
+                            st.markdown(
+                                "<div style='font-size:0.8rem;font-weight:600;color:#221C33;margin-top:0.5rem;margin-bottom:0.3rem;'>🔑 Access Info</div>",
+                                unsafe_allow_html=True,
+                            )
+                            st.markdown(
+                                f"<div style='background:#F8F5FF;border:1px solid #E0D8F5;border-radius:8px;padding:0.6rem;font-size:0.75rem;'>"
+                                f"<b>URL:</b> {app_creds.get('url', 'N/A')}<br>"
+                                f"<b>Namespace:</b> {app_creds.get('namespace', 'N/A')}<br>"
+                                f"<b>NodePort:</b> {app_creds.get('node_port', 'N/A')}"
+                                f"</div>",
+                                unsafe_allow_html=True,
+                            )
+                    except Exception:
+                        pass  # Credentials not available yet or app not found
             with dep_col2:
                 if st.button(
                     "🚀 Deploy to Kubernetes",
@@ -428,13 +449,27 @@ def _render_project_card(proj: dict, current_user: str):
 
         # branch protection
         with cc_left:
+            # Display current status in a card
+            status_color = "#E7F9F0" if protected else "#FEF3E4"
+            status_border = "#12B76A" if protected else "#F79009"
+            status_text_color = "#0D9456" if protected else "#DC6803"
+            status_icon = "🔒" if protected else "🔓"
+            status_label = "Protected" if protected else "Unprotected"
+            
             st.markdown(
-                "<div style='font-size:0.83rem;font-weight:700;color:#221C33;"
-                "margin-bottom:0.3rem;'>🔒 Branch Protection</div>",
+                f"<div style='background:{status_color};border:1px solid {status_border};"
+                f"border-radius:10px;padding:12px;margin-bottom:0.8rem;'>"
+                f"<div style='font-weight:700;color:{status_text_color};font-size:0.9rem;'>"
+                f"{status_icon} Branch Protection</div>"
+                f"<div style='color:{status_text_color};font-size:0.75rem;margin-top:4px;'>"
+                f"Current status: <b>{status_label}</b></div>"
+                f"<div style='color:#8B85A0;font-size:0.7rem;margin-top:4px;'>"
+                f"Check actual GitLab branch protection status"
+                f"</div></div>",
                 unsafe_allow_html=True,
             )
             
-            # Add verification status
+            # Action buttons
             verify_col1, verify_col2 = st.columns([1, 1])
             
             with verify_col1:

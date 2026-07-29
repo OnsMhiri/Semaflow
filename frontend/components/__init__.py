@@ -5,7 +5,7 @@ Reusable UI components for the Semaflow dashboard.
 """
 
 from .badges import status_badge, badge
-from .cards import metric_card, info_card, alert_card
+from .cards import metric_card, info_card, alert_card, credentials_card
 from .charts import styled_chart
 from .console import console_logs
 from .headers import page_header, section_header, divider, small_spacer, large_spacer
@@ -18,6 +18,7 @@ __all__ = [
     'metric_card',
     'info_card',
     'alert_card',
+    'credentials_card',
     'styled_chart',
     'console_logs',
     'page_header',

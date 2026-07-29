@@ -8,8 +8,8 @@ import time
 import requests as _requests
 import streamlit as st
 
-from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card
-from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health, get_tool_insights
+from components import page_header, status_badge, console_logs, small_spacer, large_spacer, render_node_selector, get_selected_node, alert_card, credentials_card
+from utils.api_client import deploy_component, get_component, get_job_logs, assign_deployment_node, get_gate_status, verify_health, get_tool_insights, get_tool_credentials
 
 
 def _status_banner(comp):
@@ -69,11 +69,27 @@ def render_monitoring():
     # ── action bar ─────────────────────────────────────────────────────────────
     _, c2, c3, c4 = st.columns([2, 1, 1, 1])
     with c2:
-        if status == "deployed" and st.button("Grafana", use_container_width=True):
-            st.info("Access Grafana via your ingress or port-forward on port 3000.")
+        if status == "deployed":
+            try:
+                creds = get_tool_credentials("monitoring")
+                grafana_url = creds.get("url", "")
+                if grafana_url and "error" not in creds:
+                    st.link_button("Grafana 🔗", grafana_url, use_container_width=True)
+                else:
+                    st.button("Grafana", use_container_width=True, disabled=True)
+            except Exception:
+                st.button("Grafana", use_container_width=True, disabled=True)
     with c3:
-        if status == "deployed" and st.button("Prometheus", use_container_width=True):
-            st.info("Access Prometheus via your ingress or port-forward on port 9090.")
+        if status == "deployed":
+            try:
+                creds = get_tool_credentials("monitoring")
+                prom_url = creds.get("prometheus_url", "")
+                if prom_url and "error" not in creds:
+                    st.link_button("Prometheus 🔗", prom_url, use_container_width=True)
+                else:
+                    st.button("Prometheus", use_container_width=True, disabled=True)
+            except Exception:
+                st.button("Prometheus", use_container_width=True, disabled=True)
     with c4:
         if status not in ("deployed", "running"):
             if st.button("Deploy Stack", type="primary", use_container_width=True, disabled=not is_unlocked):
@@ -111,6 +127,16 @@ def render_monitoring():
                 st.success("✅ Prometheus and Grafana are running.")
             else:
                 st.error(f"❌ Health check failed: {verify_res.get('error', 'Unknown error')}")
+    
+    # ── Credentials Display ───────────────────────────────────────────────────
+    if status == "deployed":
+        st.markdown("### 🔑 Access Credentials")
+        try:
+            creds = get_tool_credentials("monitoring")
+            credentials_card(creds)
+        except Exception as exc:
+            st.error(f"Could not load credentials: {str(exc)}")
+        small_spacer()
     
     # ── Node Selector (before deployment) ─────────────────────────────────────
     if status == "remaining" and is_unlocked:
