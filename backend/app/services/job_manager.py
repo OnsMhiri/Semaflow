@@ -80,6 +80,10 @@ class JobManager:
         extra_args: Optional[List[str]] = None,
         on_done: Optional[OnJobDone] = None,
         inventory_path: Optional[str] = None,
+        ssh_password: Optional[str] = None,
+        vm_passwords: Optional[Dict[str, str]] = None,
+        ssh_sudo_user: Optional[str] = None,
+        vm_sudo_users: Optional[Dict[str, str]] = None,
     ) -> str:
         job_id = str(uuid4())[:8]
         # Always pass -i explicitly so Ansible picks up the inventory even when
@@ -97,7 +101,7 @@ class JobManager:
 
         thread = threading.Thread(
             target=self._run_job,
-            args=(job, command_parts, on_done),
+            args=(job, command_parts, on_done, ssh_password, vm_passwords, ssh_sudo_user, vm_sudo_users),
             daemon=True,
         )
         thread.start()
@@ -108,6 +112,10 @@ class JobManager:
         job: Job,
         command_parts: List[str],
         on_done: Optional[OnJobDone],
+        ssh_password: Optional[str] = None,
+        vm_passwords: Optional[Dict[str, str]] = None,
+        ssh_sudo_user: Optional[str] = None,
+        vm_sudo_users: Optional[Dict[str, str]] = None,
     ) -> None:
         cwd = self.repo_root / job.folder
         job.status = "running"
@@ -116,6 +124,60 @@ class JobManager:
 
         try:
             with open(log_file_path, "w", encoding="utf-8") as log_file:
+                # Pre-step for bootstrap: execute setup_ssh_keys.sh if present
+                if job.component == "bootstrap":
+                    ssh_script = cwd / "setup_ssh_keys.sh"
+                    if not ssh_script.exists():
+                        ssh_script = self.repo_root / "setup_ssh_keys.sh"
+                    if ssh_script.exists():
+                        job.append_log("--- Step 1: Running SSH key generation & VM permissions setup ---")
+                        try:
+                            import os
+                            ssh_env = os.environ.copy()
+                            # Legacy single password support
+                            if ssh_password:
+                                ssh_env["SSH_PASSWORD"] = ssh_password
+                            # Per-VM password support: SSH_PASSWORD_<ip_with_dots_as_underscores>
+                            if vm_passwords:
+                                for ip, pwd in vm_passwords.items():
+                                    safe_key = "SSH_PASSWORD_" + ip.replace(".", "_")
+                                    ssh_env[safe_key] = pwd
+                                # Also set SSH_PASSWORD to the first entry as a fallback
+                                if not ssh_password:
+                                    first_pwd = next(iter(vm_passwords.values()), "")
+                                    if first_pwd:
+                                        ssh_env["SSH_PASSWORD"] = first_pwd
+                            # Non-root sudo user fallback (when PermitRootLogin=prohibit-password)
+                            if ssh_sudo_user:
+                                ssh_env["SSH_SUDO_USER"] = ssh_sudo_user
+                            # Per-VM sudo username support: SSH_SUDO_USER_<ip_with_dots_as_underscores>
+                            # Each VM can use a different login account (e.g. control plane
+                            # uses 'cp', worker1 uses 'w1', worker2 uses 'w2').
+                            if vm_sudo_users:
+                                for ip, user in vm_sudo_users.items():
+                                    if not user:
+                                        continue
+                                    safe_key = "SSH_SUDO_USER_" + ip.replace(".", "_")
+                                    ssh_env[safe_key] = user
+                            ssh_proc = subprocess.Popen(
+                                ["bash", str(ssh_script)],
+                                cwd=cwd,
+                                stdin=subprocess.DEVNULL,  # prevent read -sp from blocking on inherited tty
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT,
+                                text=True,
+                                bufsize=1,
+                                env=ssh_env,
+                            )
+                            if ssh_proc.stdout:
+                                for line in ssh_proc.stdout:
+                                    job.append_log(line.rstrip("\n"))
+                                    log_file.write(line)
+                            ssh_proc.wait()
+                        except Exception as ssh_exc:
+                            job.append_log(f"Notice: SSH pre-setup script execution note: {ssh_exc}")
+                        job.append_log("--- Step 2: Running Ansible Bootstrap Playbook ---")
+
                 process = subprocess.Popen(
                     command_parts,
                     cwd=cwd,

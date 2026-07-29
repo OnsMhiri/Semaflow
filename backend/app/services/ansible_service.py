@@ -34,6 +34,10 @@ class AnsibleService:
         component: str,
         extra_args: Optional[List[str]] = None,
         on_done: Optional[OnJobDone] = None,
+        ssh_password: Optional[str] = None,
+        vm_passwords: Optional[Dict[str, str]] = None,
+        ssh_sudo_user: Optional[str] = None,
+        vm_sudo_users: Optional[Dict[str, str]] = None,
     ) -> str:
         """Starts a single component's playbook as a background job and
         returns the job id immediately (non-blocking)."""
@@ -43,6 +47,10 @@ class AnsibleService:
             folder=folder,
             extra_args=extra_args,
             on_done=on_done,
+            ssh_password=ssh_password,
+            vm_passwords=vm_passwords,
+            ssh_sudo_user=ssh_sudo_user,
+            vm_sudo_users=vm_sudo_users,
         )
 
     def trigger_workflow(self, components: List[str], on_job_done: Optional[OnJobDone] = None) -> str:

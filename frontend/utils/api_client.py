@@ -162,15 +162,36 @@ def get_job_logs(job_id: str, offset: int = 0) -> dict:
 # Component deployment
 # ---------------------------------------------------------------------------
 
-def deploy_component(component: str, owner: str = "") -> dict:
+def deploy_component(
+    component: str,
+    owner: str = "",
+    ssh_password: str = "",
+    vm_passwords: dict | None = None,
+    ssh_sudo_user: str = "",
+    vm_sudo_users: dict | None = None,
+) -> dict:
     """
     POST /deploy/{component}
     Deploy a specific component (GitLab, ArgoCD, SonarQube, etc.).
     Returns JobSummary dict.
+    ssh_password: (legacy) single VM root password for bootstrap SSH key setup.
+    vm_passwords: per-VM password map {ip: password} for bootstrap SSH key setup.
+    ssh_sudo_user: (legacy) global fallback non-root sudo user.
+    vm_sudo_users: per-VM sudo username map {ip: username}, e.g. {"10.110.188.91": "cp", "10.110.188.107": "w1"}
+        — used when each VM has a different non-root login account and PermitRootLogin is disabled.
     """
     owner = owner or _get_owner()
     params = {"owner": owner} if owner else {}
-    resp = requests.post(_url(f"/deploy/{component}"), params=params, timeout=10)
+    body: dict = {}
+    if vm_passwords:
+        body["vm_passwords"] = vm_passwords
+    elif ssh_password:
+        body["ssh_password"] = ssh_password
+    if vm_sudo_users:
+        body["vm_sudo_users"] = vm_sudo_users
+    elif ssh_sudo_user:
+        body["ssh_sudo_user"] = ssh_sudo_user
+    resp = requests.post(_url(f"/deploy/{component}"), json=body or None, params=params, timeout=10)
     resp.raise_for_status()
     return resp.json()
 

@@ -8,6 +8,7 @@ from .models import (
     ClusterCreateRequest,
     ComponentState,
     DeploymentComponent,
+    DeployRequest,
     InventoryResponse,
     InventoryUpdateRequest,
     JobDetail,
@@ -92,12 +93,25 @@ def _on_job_done(component: str, success: bool, job_id: str, owner: str = "") ->
         threading.Thread(target=_provision, daemon=True).start()
 
 
-def _start_job_and_mark_running(component: str, owner: str = "") -> str:
+def _start_job_and_mark_running(
+    component: str,
+    owner: str = "",
+    ssh_password: Optional[str] = None,
+    vm_passwords: Optional[dict] = None,
+    ssh_sudo_user: Optional[str] = None,
+    vm_sudo_users: Optional[dict] = None,
+) -> str:
     # Wrap _on_job_done to pass owner
     def _done_callback(comp: str, success: bool, job_id: str) -> None:
         _on_job_done(comp, success, job_id, owner)
-    
-    job_id = ansible_service.trigger_deploy(component, on_done=_done_callback)
+
+    job_id = ansible_service.trigger_deploy(
+        component, on_done=_done_callback,
+        ssh_password=ssh_password,
+        vm_passwords=vm_passwords,
+        ssh_sudo_user=ssh_sudo_user,
+        vm_sudo_users=vm_sudo_users,
+    )
     state_service.mark_running(component, job_id, owner)
     return job_id
 
@@ -237,9 +251,23 @@ def get_workflow(workflow_id: str, owner: str = Query(default="")) -> WorkflowRe
 # ---------------------------------------------------------------------------
 
 @app.post("/deploy/{component}", response_model=JobSummary)
-def deploy_component(component: DeploymentComponent, owner: str = Query(default="")) -> JobSummary:
+def deploy_component(
+    component: DeploymentComponent,
+    body: Optional[DeployRequest] = None,
+    owner: str = Query(default=""),
+) -> JobSummary:
     try:
-        job_id = _start_job_and_mark_running(component, owner)
+        ssh_password   = body.ssh_password   if body else None
+        vm_passwords   = body.vm_passwords   if body else None
+        ssh_sudo_user  = body.ssh_sudo_user  if body else None
+        vm_sudo_users  = body.vm_sudo_users  if body else None
+        job_id = _start_job_and_mark_running(
+            component, owner,
+            ssh_password=ssh_password,
+            vm_passwords=vm_passwords,
+            ssh_sudo_user=ssh_sudo_user,
+            vm_sudo_users=vm_sudo_users,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

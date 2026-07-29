@@ -83,6 +83,14 @@ class ClusterCreateRequest(BaseModel):
     )
 
 
+class DeployRequest(BaseModel):
+    """Optional body for POST /deploy/{component}."""
+    ssh_password: Optional[str] = None   # (legacy) single VM root password for bootstrap SSH key setup
+    vm_passwords: Optional[Dict[str, str]] = None  # per-VM map {ip: password} for bootstrap SSH key setup
+    ssh_sudo_user: Optional[str] = None  # (legacy) global fallback non-root sudo user
+    vm_sudo_users: Optional[Dict[str, str]] = None  # per-VM map {ip: sudo_username}, e.g. {"10.110.188.91": "cp", "10.110.188.107": "w1"}
+
+
 class WorkflowRecord(BaseModel):
     id: str
     components: List[str]
