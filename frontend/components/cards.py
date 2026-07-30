@@ -129,15 +129,12 @@ def data_grid_card(title: str, dataframe) -> None:
 
 def credentials_card(creds: dict) -> None:
     """
-    Display a credentials card with UI link and access tokens.
+    Display a credentials card with access tokens.
     """
     if "error" in creds:
         alert_card("Credentials Unavailable", creds["error"])
         return
 
-    st.markdown("<br>", unsafe_allow_html=True)
-    st.link_button(f"🌐 Open UI: {creds.get('url')}", creds.get("url"), type="primary", use_container_width=True)
-    
     items = [
         ("Username", creds.get("username", "")),
         ("Password", creds.get("password", ""))

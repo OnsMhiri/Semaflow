@@ -65,19 +65,7 @@ def render_gitlab():
         pass
 
     # ── action bar ────────────────────────────────────────────────────────────
-    _, c2, c3 = st.columns([3, 1, 1])
-    with c2:
-        if status == "deployed":
-            try:
-                from utils.api_client import get_tool_credentials
-                creds = get_tool_credentials("gitlab")
-                url = creds.get("url", "")
-                if url and "error" not in creds:
-                    st.link_button("Open Web UI 🔗", url, use_container_width=True)
-                else:
-                    st.button("Open Web UI", use_container_width=True, disabled=True, help="URL not available yet")
-            except Exception:
-                st.button("Open Web UI", use_container_width=True, disabled=True)
+    _, c3 = st.columns([4, 1])
     with c3:
         if status not in ("deployed", "running"):
             if st.button("Deploy GitLab", type="primary", use_container_width=True):
