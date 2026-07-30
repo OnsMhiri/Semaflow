@@ -420,28 +420,29 @@ def _render_project_card(proj: dict, current_user: str):
                     except Exception:
                         pass  # Credentials not available yet or app not found
             with dep_col2:
-                if st.button(
-                    "🚀 Deploy to Kubernetes",
-                    key=f"deploy_top_{pid}",
-                    type="primary",
-                    use_container_width=True,
-                ):
-                    try:
-                        data = _api_deploy_project(pid, owner=current_user)
-                        st.success("✅ Deployment triggered!")
-                        with st.expander("📋 Deployment Info"):
-                            st.write(f"**Status:** {data.get('status', 'success')}")
-                            st.write(f"**App Name:** {data.get('app_name', pid)}")
-                            if data.get("job_id"):
-                                st.write(f"**Job ID:** `{data.get('job_id')}`")
-                            st.code(data.get("command", data.get("message", "")), language="bash")
-                    except _requests.HTTPError as e:
-                        detail = e.response.json().get("detail", str(e)) if e.response is not None else str(e)
-                        st.error(f"Deployment failed: {detail}")
-                    except _requests.ConnectionError:
-                        st.error("Cannot reach the backend.")
-                    except Exception as e:
-                        st.error(f"Deployment error: {str(e)}")
+                if not app_live_url:
+                    if st.button(
+                        "🚀 Deploy to Kubernetes",
+                        key=f"deploy_top_{pid}",
+                        type="primary",
+                        use_container_width=True,
+                    ):
+                        try:
+                            data = _api_deploy_project(pid, owner=current_user)
+                            st.success("✅ Deployment triggered!")
+                            with st.expander("📋 Deployment Info"):
+                                st.write(f"**Status:** {data.get('status', 'success')}")
+                                st.write(f"**App Name:** {data.get('app_name', pid)}")
+                                if data.get("job_id"):
+                                    st.write(f"**Job ID:** `{data.get('job_id')}`")
+                                st.code(data.get("command", data.get("message", "")), language="bash")
+                        except _requests.HTTPError as e:
+                            detail = e.response.json().get("detail", str(e)) if e.response is not None else str(e)
+                            st.error(f"Deployment failed: {detail}")
+                        except _requests.ConnectionError:
+                            st.error("Cannot reach the backend.")
+                        except Exception as e:
+                            st.error(f"Deployment error: {str(e)}")
             
             st.markdown("---")
         

@@ -1,10 +1,19 @@
-# Semaflow Backend — FastAPI REST API
+<div align="center">
+  <h2>Semaflow: Backend API Engine</h2>
+</div>
+
+## Component Overview
+The **Semaflow Backend** is the central nervous system of the platform. Built on top of **FastAPI**, it serves as the control plane that the Streamlit frontend interacts with. 
+
+Instead of directly exposing infrastructure credentials to the UI, this backend securely handles authentication, tracks deployment states in PostgreSQL, and safely orchestrates Ansible playbooks via background threads.
+
+---
 
 The **Semaflow Backend** is a FastAPI-based REST API that serves as the control plane for the Semaflow DevOps automation platform. It orchestrates Ansible playbook executions, manages platform component state, handles user authentication, integrates with GitLab and ArgoCD APIs, and provides real-time job logging — all with per-user multi-tenancy isolation.
 
 ---
 
-## 📖 Table of Contents
+## Table of Contents
 
 - [Features](#-features)
 - [Project Structure](#-project-structure)
@@ -20,24 +29,24 @@ The **Semaflow Backend** is a FastAPI-based REST API that serves as the control 
 
 ---
 
-## 🚀 Features
+## Features
 
-- **🔧 Ansible Orchestration** — Execute Ansible playbooks in background threads with real-time log streaming
-- **📋 Job & Workflow Management** — Track individual jobs and sequential multi-step workflows
-- **💾 Component State Persistence** — Track deployment status of each platform component (deployed, running, failed, remaining)
-- **👤 Multi-Tenancy** — Full per-user isolation of projects, components, and jobs
-- **🔐 Authentication** — User login/signup with PostgreSQL-backed credential storage
-- **🦊 GitLab Integration** — Pipeline fetching, branch protection, repository search via GitLab API
-- **🐙 ArgoCD Integration** — Application configuration management and deployment trigger
-- **📡 Live Job Logs** — Pollable log streaming with offset-based partial reads
-- **🔍 Health Verification** — SSH-based remote health checks for Kubernetes, Longhorn, ArgoCD, SonarQube, and Monitoring
-- **📊 Insights** — Component-specific data retrieval via SSH (Longhorn volumes, ArgoCD apps, etc.)
-- **📁 Project Pipeline Management** — CRUD for projects with auto-issue generation on stage failure
-- **🔑 Credentials Retrieval** — Auto-discovered URLs, passwords, and tokens for deployed components
+- ** Ansible Orchestration** — Execute Ansible playbooks in background threads with real-time log streaming
+- ** Job & Workflow Management** — Track individual jobs and sequential multi-step workflows
+- ** Component State Persistence** — Track deployment status of each platform component (deployed, running, failed, remaining)
+- ** Multi-Tenancy** — Full per-user isolation of projects, components, and jobs
+- ** Authentication** — User login/signup with PostgreSQL-backed credential storage
+- ** GitLab Integration** — Pipeline fetching, branch protection, repository search via GitLab API
+- ** ArgoCD Integration** — Application configuration management and deployment trigger
+- ** Live Job Logs** — Pollable log streaming with offset-based partial reads
+- ** Health Verification** — SSH-based remote health checks for Kubernetes, Longhorn, ArgoCD, SonarQube, and Monitoring
+- ** Insights** — Component-specific data retrieval via SSH (Longhorn volumes, ArgoCD apps, etc.)
+- ** Project Pipeline Management** — CRUD for projects with auto-issue generation on stage failure
+- ** Credentials Retrieval** — Auto-discovered URLs, passwords, and tokens for deployed components
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 backend/
@@ -77,7 +86,7 @@ backend/
 
 ---
 
-## 🧠 Core Concepts
+## Core Concepts
 
 ### Job
 A **Job** represents a single execution of an `ansible-playbook` command in a specific Ansible directory (e.g., `ansible-gitlab`, `ansible-k8s`). Jobs are executed in background threads and follow this lifecycle:
@@ -116,7 +125,7 @@ A **Project** represents a tracked GitLab repository with:
 
 ---
 
-## 📡 API Endpoints
+## API Endpoints
 
 ### General
 | Method | Path | Description |
@@ -209,7 +218,7 @@ A **Project** represents a tracked GitLab repository with:
 
 ---
 
-## 🏗️ Services Overview
+## 🏗 Services Overview
 
 ### `ansible_service.py`
 Core orchestration service that:
@@ -283,7 +292,7 @@ User authentication:
 
 ---
 
-## 🔧 Installation & Running
+## Installation & Running
 
 ### Prerequisites
 - Python 3.11+
@@ -323,7 +332,7 @@ The API is now available at **`http://localhost:8000`** with auto-generated inte
 
 ---
 
-## 🗄️ Database
+## 🗄 Database
 
 ### PostgreSQL Schema (`db/init.sql`)
 
@@ -351,7 +360,7 @@ Configured via environment variables:
 
 ---
 
-## 👥 Multi-Tenancy
+## Multi-Tenancy
 
 The backend implements per-user isolation at multiple levels:
 
@@ -375,7 +384,7 @@ The backend implements per-user isolation at multiple levels:
 
 ---
 
-## ⚙️ Job & Workflow System
+## ⚙ Job & Workflow System
 
 ### Job Lifecycle
 
@@ -408,7 +417,7 @@ The backend implements per-user isolation at multiple levels:
 
 ---
 
-## 🧪 Testing
+## Testing
 
 ```bash
 # Run all tests
@@ -428,7 +437,7 @@ uv run pytest tests/ -v --cov=app
 
 ---
 
-## 📚 API Reference
+## API Reference
 
 Full interactive API documentation is auto-generated by FastAPI and available at:
 
@@ -482,7 +491,7 @@ GET /jobs/abc123/logs?offset=42
 
 ---
 
-## 🔒 Security Notes
+## Security Notes
 
 - Passwords are hashed with bcrypt before storage
 - CORS is open (`allow_origins=["*"]`) for local development — restrict in production
@@ -494,3 +503,6 @@ GET /jobs/abc123/logs?offset=42
 
 **Version:** 0.2.0  
 **Last Updated:** 2026-07-28
+
+---
+*Part of the Semaflow Platform. Developed by Ons Mhiri and Ahmad Chakcha, and maintained at the Data Engineering & Semantics Unit.*

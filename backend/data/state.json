@@ -781,63 +781,78 @@
       "status": "deployed",
       "description": "Connectivity & system requirements check",
       "owner": "ali",
-      "last_updated": "2026-07-29T09:45:41.853605+00:00",
-      "last_job_id": "b9509e14",
+      "last_updated": "2026-07-30T16:15:17.397174+00:00",
+      "last_job_id": "41a384a4",
       "verified": false
     },
     {
       "name": "kubernetes_cluster",
       "tab": "cluster",
       "folder": "ansible-k8s",
-      "status": "remaining",
+      "status": "deployed",
       "description": "Kubernetes control plane + workers (includes OS prep)",
       "owner": "ali",
-      "last_updated": "2026-07-29T09:32:03.112753+00:00"
+      "last_updated": "2026-07-30T16:19:50.655548+00:00",
+      "last_job_id": "674eb1b4",
+      "verified": true,
+      "verification_details": "OK"
     },
     {
       "name": "longhorn",
       "tab": "storage",
       "folder": "ansible-longhorn",
-      "status": "remaining",
+      "status": "deployed",
       "description": "Distributed storage",
       "owner": "ali",
-      "last_updated": "2026-07-29T09:32:03.112759+00:00"
+      "last_updated": "2026-07-30T16:23:55.440850+00:00",
+      "last_job_id": "9cd01720",
+      "verified": true,
+      "verification_details": "OK"
     },
     {
       "name": "gitlab",
       "tab": "gitlab",
       "folder": "ansible-gitlab",
-      "status": "remaining",
+      "status": "deployed",
       "description": "GitLab CE + GitLab Runner",
       "owner": "ali",
-      "last_updated": "2026-07-29T09:32:03.112761+00:00"
+      "last_updated": "2026-07-30T16:37:26.774668+00:00",
+      "last_job_id": "652e57e0",
+      "verified": false
     },
     {
       "name": "argocd",
       "tab": "argocd",
       "folder": "ansible-argocd",
-      "status": "remaining",
+      "status": "deployed",
       "description": "Argo CD GitOps controller",
       "owner": "ali",
-      "last_updated": "2026-07-29T09:32:03.112762+00:00"
+      "last_updated": "2026-07-30T16:48:13.920161+00:00",
+      "last_job_id": "075ea47f",
+      "verified": false
     },
     {
       "name": "monitoring",
       "tab": "monitoring",
       "folder": "ansible-monitoring",
-      "status": "remaining",
+      "status": "deployed",
       "description": "Grafana + Prometheus",
       "owner": "ali",
-      "last_updated": "2026-07-29T09:32:03.112764+00:00"
+      "last_updated": "2026-07-30T16:51:03.672267+00:00",
+      "last_job_id": "55d0fae2",
+      "verified": true,
+      "verification_details": "OK"
     },
     {
       "name": "sonarqube",
       "tab": "sonarqube",
       "folder": "ansible-sonarqube",
-      "status": "remaining",
+      "status": "deployed",
       "description": "SonarQube code quality stack",
       "owner": "ali",
-      "last_updated": "2026-07-29T09:32:03.112765+00:00"
+      "last_updated": "2026-07-30T16:44:26.645503+00:00",
+      "last_job_id": "9308f018",
+      "verified": false
     },
     {
       "name": "reset",

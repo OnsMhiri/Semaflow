@@ -317,27 +317,42 @@ def get_credentials(component: str) -> dict:
             
         url = f"http://{gl_ip}"
         
-        # Read root password from group_vars/all.yml
+        # Read root password from group_vars/all.yml (set during Ansible deployment)
         root_pass = "(not set)"
         try:
             gv_path = APP_ROOT / "ansible-gitlab" / "group_vars" / "all.yml"
             gv_data = yaml.safe_load(gv_path.read_text(encoding="utf-8")) or {}
             raw_pw = gv_data.get("gitlab_root_password", "")
             # Strip Jinja2 default() wrapper if still templated
-            if raw_pw and not raw_pw.startswith("{{"):
-                root_pass = raw_pw
+            if raw_pw and not str(raw_pw).startswith("{{"):
+                root_pass = str(raw_pw)
             elif raw_pw:
-                # Extract the default value from {{ lookup(...) | default('VALUE', true) }}
+                # Try to extract the default value from {{ lookup(...) | default('VALUE', true) }}
                 import re as _re
-                m = _re.search(r"default\('([^']+)'", raw_pw)
-                root_pass = m.group(1) if m else raw_pw
+                m = _re.search(r"default\('([^']+)'", str(raw_pw))
+                if m:
+                    root_pass = m.group(1)
+                else:
+                    # Fall back to env variable used at playbook run time
+                    import os as _os
+                    env_pass = _os.environ.get("GITLAB_ROOT_PASSWORD", "")
+                    root_pass = env_pass if env_pass else "See ansible-gitlab/group_vars/all.yml → gitlab_root_password"
         except Exception as exc:
             log.warning("Could not read gitlab_root_password from group_vars: %s", exc)
+        
+        # Fetch PAT
+        res_pat = subprocess.run(
+            ["ssh", "-i", str(ssh_key).replace("~", str(Path.home())), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", f"{ssh_user}@{gl_ip}", "cat /tmp/gitlab_pat_token.txt"],
+            capture_output=True, text=True, timeout=10
+        )
+        rc_pat, pat = res_pat.returncode, res_pat.stdout.strip()
         
         return {
             "url": url,
             "username": "root",
             "password": root_pass,
+            "token_name": "pipeline-token (PAT)",
+            "token": pat if rc_pat == 0 else "Not found"
         }
         
     elif component == "argocd":
@@ -363,9 +378,25 @@ def get_credentials(component: str) -> dict:
         rc_grafana, np_grafana = ssh_cp("KUBECONFIG=~/.kube/config kubectl get svc monitoring-grafana -n monitoring -o jsonpath='{.spec.ports[?(@.name==\"http-web\")].nodePort}'")
         rc_prom, np_prom = ssh_cp("KUBECONFIG=~/.kube/config kubectl get svc monitoring-kube-prometheus-prometheus -n monitoring -o jsonpath='{.spec.ports[0].nodePort}'")
         
+        # Fall back to monitoring group_vars nodeports if kubectl lookup fails
+        import yaml as _yaml
+        mon_grafana_np = "30030"  # default from ansible-monitoring/group_vars/all.yml
+        mon_prom_np = "30091"    # default from ansible-monitoring/group_vars/all.yml
+        try:
+            mon_gv_path = APP_ROOT / "ansible-monitoring" / "group_vars" / "all.yml"
+            with open(mon_gv_path, "r") as f:
+                mon_vars = _yaml.safe_load(f)
+            mon_grafana_np = str(mon_vars.get("grafana_nodeport", mon_grafana_np))
+            mon_prom_np = str(mon_vars.get("prometheus_nodeport", mon_prom_np))
+        except Exception:
+            pass
+        
+        grafana_url = f"http://{cp_ip}:{np_grafana}" if (rc_grafana == 0 and np_grafana.strip()) else f"http://{cp_ip}:{mon_grafana_np}"
+        prom_url = f"http://{cp_ip}:{np_prom}" if (rc_prom == 0 and np_prom.strip()) else f"http://{cp_ip}:{mon_prom_np}"
+        
         return {
-            "url": f"http://{cp_ip}:{np_grafana}" if rc_grafana == 0 else f"http://{cp_ip}:<nodeport>",
-            "prometheus_url": f"http://{cp_ip}:{np_prom}" if rc_prom == 0 else f"http://{cp_ip}:9090",
+            "url": grafana_url,
+            "prometheus_url": prom_url,
             "username": "admin",
             "password": "prom-operator",
         }
