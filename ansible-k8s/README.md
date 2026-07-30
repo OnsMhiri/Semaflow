@@ -1,4 +1,11 @@
-# ansible-k8s
+<div align="center">
+  <h2>Semaflow: Kubernetes Core Provisioning</h2>
+</div>
+
+## Component Overview
+The **ansible-k8s** component is responsible for turning a set of bare Linux VMs into a fully functional, production-ready Kubernetes cluster (installing containerd, kubeadm, and Calico).
+
+---
 
 Deploys a full Kubernetes cluster using kubeadm with containerd as the container runtime, Calico as the CNI, and Helm installed on the control-plane.
 
@@ -43,3 +50,6 @@ ansible-playbook site.yml
 - `control_plane` checks `/etc/kubernetes/admin.conf` before initializing
 - `workers` checks the node-joined marker before joining
 - All roles are safe to re-run
+
+---
+*Part of the Semaflow Platform. Developed by Ons Mhiri and Ahmad Chakcha, and maintained at the Data Engineering & Semantics Unit.*

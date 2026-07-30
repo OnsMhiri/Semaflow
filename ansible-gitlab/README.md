@@ -1,4 +1,11 @@
-# ansible-gitlab
+<div align="center">
+  <h2>Semaflow: GitLab CI/CD Automation</h2>
+</div>
+
+## Component Overview
+The **ansible-gitlab** component automates the deployment of a self-hosted **GitLab Community Edition** instance into the Kubernetes cluster.
+
+---
 
 Automated GitLab CE deployment natively on worker1, and GitLab Runner on Kubernetes via Helm.
 
@@ -40,3 +47,6 @@ ansible-playbook site.yml
 - **URL:** `http://<WORKER1_IP>` 
 - **Username:** `root`
 - **Password:** `Ons*12345678`
+
+---
+*Part of the Semaflow Platform. Developed by Ons Mhiri and Ahmad Chakcha, and maintained at the Data Engineering & Semantics Unit.*

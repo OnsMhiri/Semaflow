@@ -1,4 +1,11 @@
-# ansible-bootstrap
+<div align="center">
+  <h2>Semaflow: OS Bootstrap Automation</h2>
+</div>
+
+## Component Overview
+The **ansible-bootstrap** component connects to the raw VMs and configures the base operating system requirements (SSH hardening, package updates, swap disabling) required before Kubernetes can be installed.
+
+---
 
 Verifies SSH connectivity and system requirements on all VMs before installing any tools.
 
@@ -29,5 +36,5 @@ ansible-bootstrap/
 
 When you click **Run Bootstrap** in the UI (or run `run_ansible_bootstrap.sh`), SSH setup runs automatically before the Ansible playbook!
 
-
-
+---
+*Part of the Semaflow Platform. Developed by Ons Mhiri and Ahmad Chakcha, and maintained at the Data Engineering & Semantics Unit.*

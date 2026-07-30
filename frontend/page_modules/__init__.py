@@ -5,6 +5,7 @@ Page modules for the Semaflow dashboard.
 Each page is self-contained and organized.
 """
 
+from .landing import render_landing
 from .overview import render_overview
 from .bootstrap import render_bootstrap
 from .cluster import render_cluster
@@ -17,6 +18,7 @@ from .projects import render_projects
 from .settings import render_settings
 
 __all__ = [
+    'render_landing',
     'render_overview',
     'render_bootstrap',
     'render_cluster',

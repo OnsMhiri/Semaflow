@@ -1,10 +1,19 @@
-# Semaflow Frontend — Streamlit Operations Dashboard
+<div align="center">
+  <h2>Semaflow: User Interface (Streamlit)</h2>
+</div>
+
+## Component Overview
+The **Semaflow Frontend** is a fully interactive, reactive user interface built entirely with **Streamlit** (Python). 
+
+It provides a premium, single pane of glass for engineers to monitor their infrastructure, trigger cluster bootstraps, deploy DevOps tools, and manage their CI/CD projects without ever needing to touch a terminal.
+
+---
 
 The **Semaflow Frontend** is a professional Streamlit-based operations dashboard for managing a complete DevOps infrastructure platform. It provides a unified web interface for provisioning Kubernetes clusters, managing CI/CD pipelines, monitoring code quality, orchestrating GitOps deployments, and observing system metrics — all backed by a FastAPI REST API.
 
 ---
 
-## 📖 Table of Contents
+## Table of Contents
 
 - [Features](#-features)
 - [Project Structure](#-project-structure)
@@ -22,25 +31,25 @@ The **Semaflow Frontend** is a professional Streamlit-based operations dashboard
 
 ---
 
-## 🚀 Features
+## Features
 
-- **🔐 Authentication** — Login/signup with session persistence across page refreshes
-- **☸️ Cluster Provisioning** — Full workflow for bootstrapping and deploying a Kubernetes cluster
-- **🦊 GitLab Integration** — View CI/CD pipelines, manage repositories, toggle branch protection
-- **🧪 SonarQube Analysis** — Code quality metrics, project insights, compliance gates
-- **🐙 ArgoCD Controller** — GitOps application management, sync status, deployment triggers
-- **💾 Longhorn Storage** — Distributed block storage volumes, node disk status, insights
+- ** Authentication** — Login/signup with session persistence across page refreshes
+- **☸ Cluster Provisioning** — Full workflow for bootstrapping and deploying a Kubernetes cluster
+- ** GitLab Integration** — View CI/CD pipelines, manage repositories, toggle branch protection
+- ** SonarQube Analysis** — Code quality metrics, project insights, compliance gates
+- ** ArgoCD Controller** — GitOps application management, sync status, deployment triggers
+- ** Longhorn Storage** — Distributed block storage volumes, node disk status, insights
 - **📈 Monitoring** — Prometheus/Grafana metrics, alerting, and observability
-- **📁 Project Pipeline Management** — Per-user project isolation with live GitLab pipeline monitoring
-- **🔒 Branch Protection** — Protect/unprotect GitLab branches directly from the dashboard
-- **🚀 One-Click Deploy** — Deploy user applications to Kubernetes via ArgoCD
-- **⚙️ Settings** — Platform-wide component status management, credentials viewer
-- **👤 Multi-Tenancy** — Each user sees only their own projects and component states
+- ** Project Pipeline Management** — Per-user project isolation with live GitLab pipeline monitoring
+- ** Branch Protection** — Protect/unprotect GitLab branches directly from the dashboard
+- ** One-Click Deploy** — Deploy user applications to Kubernetes via ArgoCD
+- **⚙ Settings** — Platform-wide component status management, credentials viewer
+- ** Multi-Tenancy** — Each user sees only their own projects and component states
 - **🎨 Polished UI** — Custom CSS theming with dark mode support, responsive layout
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 frontend/
@@ -87,7 +96,7 @@ frontend/
 
 ---
 
-## 📖 Pages Reference
+## Pages Reference
 
 ### 🏠 Overview (`page_modules/overview.py`)
 The landing page after login. Displays:
@@ -96,14 +105,14 @@ The landing page after login. Displays:
 - Health gate status (which components have been verified)
 - User-specific deployment progress
 
-### 🚀 Bootstrap (`page_modules/bootstrap.py`)
+### Bootstrap (`page_modules/bootstrap.py`)
 Pre-flight checks and OS-level setup:
 - SSH connectivity test to target VMs
 - System information (OS, kernel, CPU, memory, disk)
 - Bootstrap Ansible playbook execution
 - Job logs viewer
 
-### ☸️ Kubernetes (`page_modules/cluster.py`)
+### ☸ Kubernetes (`page_modules/cluster.py`)
 Full cluster lifecycle management:
 - **Inventory Form** — Define control-plane and worker nodes (IP, SSH user, key path)
 - **Tool Assignment** — Map platform tools (GitLab, ArgoCD, etc.) to specific workers
@@ -112,7 +121,7 @@ Full cluster lifecycle management:
 - **Health Verification** — Check containerd status, Calico pod health
 - **Component Status** — Track each component's deployment state
 
-### 🦊 GitLab (`page_modules/gitlab.py`)
+### GitLab (`page_modules/gitlab.py`)
 GitLab CE and CI/CD management:
 - **Deploy GitLab** — Run the GitLab CE Ansible playbook
 - **Runner Configuration** — Register GitLab Runners
@@ -120,21 +129,21 @@ GitLab CE and CI/CD management:
 - **Pipeline Overview** — Quick links to GitLab pipelines
 - **SonarQube Integration** — Configure SonarQube MR checks
 
-### 🧪 SonarQube (`page_modules/sonarqube.py`)
+### SonarQube (`page_modules/sonarqube.py`)
 Code quality analysis:
 - **Deploy SonarQube** — Run the SonarQube Ansible playbook
 - **Quality Gates** — View project quality gate status
 - **Project Overview** — Code coverage, bugs, vulnerabilities, code smells
 - **Credentials** — Admin login URL and credentials
 
-### 🐙 ArgoCD (`page_modules/argocd.py`)
+### ArgoCD (`page_modules/argocd.py`)
 GitOps application management:
 - **Deploy ArgoCD** — Run the ArgoCD Ansible playbook
 - **Application Status** — View synced/out-of-sync applications
 - **Sync Operations** — Trigger application syncs
 - **Credentials** — Admin login URL and initial password
 
-### 💾 Longhorn (`page_modules/longhorn.py`)
+### Longhorn (`page_modules/longhorn.py`)
 Distributed storage management:
 - **Deploy Longhorn** — Run the Longhorn Ansible playbook
 - **Volume Overview** — Storage volumes, size, health
@@ -147,7 +156,7 @@ Observability stack:
 - **Grafana Dashboards** — Pre-configured dashboards
 - **Credentials** — Grafana admin login URL and password
 
-### 📁 Projects (`page_modules/projects.py`)
+### Projects (`page_modules/projects.py`)
 Per-user project and pipeline management:
 - **New Project Form** — Register a GitLab repository with branch detection
 - **Deployment Config** — Optional ArgoCD deployment settings (namespace, port, replicas)
@@ -156,7 +165,7 @@ Per-user project and pipeline management:
 - **ArgoCD Deploy** — One-click deployment to Kubernetes with job tracking
 - **Issue Detection** — Auto-generated issues when pipeline stages fail
 
-### ⚙️ Settings (`page_modules/settings.py`)
+### ⚙ Settings (`page_modules/settings.py`)
 Platform configuration:
 - Component state management (reset individual components)
 - Credentials viewer (GitLab PAT, ArgoCD password, etc.)
@@ -213,7 +222,7 @@ All components are in `components/` and follow a consistent design pattern.
 
 ---
 
-## 🛠️ Utility Modules
+## 🛠 Utility Modules
 
 ### `utils/api_client.py`
 Complete HTTP client wrapping the FastAPI backend. Every backend endpoint has a corresponding function:
@@ -257,7 +266,7 @@ Centralized status mapping:
 
 ---
 
-## 🔧 Installation & Running
+## Installation & Running
 
 ### Prerequisites
 - Python 3.11+
@@ -285,7 +294,7 @@ The dashboard opens at **`http://localhost:8501`**
 
 ---
 
-## ⚙️ Configuration
+## ⚙ Configuration
 
 Configuration is managed via `config.py` using Python dataclasses:
 
@@ -302,7 +311,7 @@ Environment variables are loaded automatically on import via `load_config_from_e
 
 ---
 
-## 🔐 Authentication & Session Management
+## Authentication & Session Management
 
 ### Login Flow
 1. User enters credentials on the login page (`render_login()` in `app.py`)
@@ -407,7 +416,7 @@ SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...
 
 ---
 
-## 📦 Dependencies
+## Dependencies
 
 Core dependencies (managed by uv):
 
@@ -423,7 +432,7 @@ Full dependency list in `pyproject.toml` and locked in `uv.lock`.
 
 ---
 
-## 🔒 Security Notes
+## Security Notes
 
 - Session timeout is enforced client-side (configurable in `config.py`)
 - Credentials are never stored client-side beyond the session
@@ -435,3 +444,6 @@ Full dependency list in `pyproject.toml` and locked in `uv.lock`.
 
 **Version:** 2.4.1  
 **Last Updated:** 2026-07-28
+
+---
+*Part of the Semaflow Platform. Developed by Ons Mhiri and Ahmad Chakcha, and maintained at the Data Engineering & Semantics Unit.*

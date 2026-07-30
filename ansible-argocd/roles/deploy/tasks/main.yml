@@ -134,7 +134,7 @@
       - "============================================"
       - "ArgoCD is deployed!"
       - "============================================"
-      - "<a href='http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ argocd_nodeport }}' target='_blank'><button style='background-color: #7C3AED; border: none; color: white; padding: 10px 20px; text-align: center; text-decoration: none; display: inline-block; font-size: 14px; margin: 4px 2px; cursor: pointer; border-radius: 8px;'>Open ArgoCD UI</button></a>"
+      - "URL:      https://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ argocd_nodeport }}"
       - "Username: admin"
       - "Password: {{ argocd_admin_password.stdout }}"
       - "============================================"

@@ -1,6 +1,13 @@
-# ansible-reset
+<div align="center">
+  <h2>Semaflow: Cluster Reset Automation</h2>
+</div>
 
-> ⚠️ **DESTRUCTIVE** — This playbook returns all VMs to **state zero**. It removes Kubernetes, GitLab, all tools, all data, and all configurations. There is no undo.
+## Component Overview
+The **ansible-reset** component is the "nuclear option" designed to completely wipe the Kubernetes cluster and all deployed workloads, returning the virtual machines to a clean state.
+
+---
+
+> ⚠ **DESTRUCTIVE** — This playbook returns all VMs to **state zero**. It removes Kubernetes, GitLab, all tools, all data, and all configurations. There is no undo.
 
 Wipes the entire platform and restores all VMs to a clean Ubuntu state, ready to be redeployed from scratch with `ansible-bootstrap`.
 
@@ -60,3 +67,6 @@ After this completes, all VMs are at state zero. Redeploy in this order:
 ansible-bootstrap → ansible-preflight → ansible-k8s → ansible-longhorn
 → ansible-gitlab → ansible-argocd → ansible-sonarqube → ansible-monitoring
 ```
+
+---
+*Part of the Semaflow Platform. Developed by Ons Mhiri and Ahmad Chakcha, and maintained at the Data Engineering & Semantics Unit.*

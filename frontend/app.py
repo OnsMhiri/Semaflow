@@ -12,11 +12,22 @@ or with the full path:
 
 import streamlit as st
 import requests as _requests
+import base64
+from pathlib import Path
 
 from theme import inject_base_css, PURPLE
+
+def _get_platform_logo_b64():
+    img_path = Path(__file__).resolve().parent.parent / "Images" / "platform.png"
+    try:
+        with open(img_path, "rb") as f:
+            return base64.b64encode(f.read()).decode()
+    except Exception:
+        return ""
 from utils.api_client import auth_login, auth_signup, get_gate_status
 from utils.session import init_session, save_session, clear_session, check_session_timeout
 from page_modules import (
+    render_landing,
     render_overview,
     render_bootstrap,
     render_cluster,
@@ -30,9 +41,10 @@ from page_modules import (
 )
 
 # Page Configuration
+_logo_b64 = _get_platform_logo_b64()
 st.set_page_config(
     page_title="Semaflow · Technical Operations",
-    page_icon="🛠️",
+    page_icon=f"data:image/png;base64,{_logo_b64}" if _logo_b64 else "🛠️",
     layout="wide",
     initial_sidebar_state="expanded"
 )
@@ -66,6 +78,7 @@ def _init_state():
     # Other state variables
     st.session_state.setdefault("nav", "Overview")
     st.session_state.setdefault("dark_mode", False)
+    st.session_state.setdefault("seen_landing", False)
 
 
 # Initialize state
@@ -315,12 +328,19 @@ def render_login():
         unsafe_allow_html=True,
     )
 
+    col_back, _ = st.columns([1, 6])
+    with col_back:
+        if st.button("← Back", use_container_width=True):
+            st.session_state.seen_landing = False
+            st.rerun()
+
     # ── Top branded banner ────────────────────────────────────────────────────
+    _login_logo = f'<img src="data:image/png;base64,{_logo_b64}" style="width:48px;height:48px;object-fit:contain;" alt="Semaflow">' if _logo_b64 else '🛠️'
     st.markdown(
-        """
+        f"""
         <div class="lp-banner">
             <div class="lp-banner-left">
-                <div class="lp-banner-icon">🛠️</div>
+                <div class="lp-banner-icon" style="background:transparent;border:none;">{_login_logo}</div>
                 <div>
                     <div class="lp-banner-name">Semaflow</div>
                     <div class="lp-banner-tagline">DevOps Operations Platform</div>
@@ -442,13 +462,12 @@ def render_sidebar():
     """Render the vertical sidebar with navigation."""
     with st.sidebar:
         # ── Branding ──────────────────────────────────────────────────────
+        _logo_html = f'<img src="data:image/png;base64,{_logo_b64}" style="width:44px;height:44px;object-fit:contain;" alt="Semaflow">' if _logo_b64 else '🛠️'
         st.markdown(
             f"""
             <div style="display:flex;align-items:center;gap:12px;padding:8px 4px 20px 4px;
                         border-bottom:1px solid #ECE7F7;margin-bottom:16px;">
-              <div style="width:40px;height:40px;background:linear-gradient(135deg,{PURPLE} 0%,#5B21B6 100%);
-                          border-radius:11px;display:flex;align-items:center;justify-content:center;
-                          color:white;font-size:1.2rem;box-shadow:0 3px 10px rgba(124,58,237,0.3);flex-shrink:0;">🛠️</div>
+              <div style="flex-shrink:0;">{_logo_html}</div>
               <div>
                 <div style="font-weight:800;color:{PURPLE};line-height:1.2;font-size:1.05rem;letter-spacing:-0.01em;">Semaflow</div>
                 <div style="font-size:0.68rem;color:#8B85A0;letter-spacing:0.04em;font-weight:600;text-transform:uppercase;">Ops Platform</div>
@@ -515,6 +534,11 @@ def render_sidebar():
 
 def main():
     """Main application entry point."""
+    # Show landing page first if not seen
+    if not st.session_state.get("seen_landing", False):
+        render_landing()
+        return
+
     # Check session timeout
     if not check_session_timeout():
         render_login()

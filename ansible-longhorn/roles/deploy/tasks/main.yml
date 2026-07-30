@@ -130,6 +130,6 @@
       - "Namespace:        {{ longhorn_namespace }}"
       - "Configured replicas (StorageClass): {{ sc_replicas.stdout }}"
       - "Service:          {{ frontend_svc.stdout_lines }}"
-      - "<a href='http://{{ hostvars[groups['control_plane'][0]]['ansible_host'] }}:{{ longhorn_nodeport }}' target='_blank'><button style='background-color: #7C3AED; border: none; color: white; padding: 10px 20px; text-align: center; text-decoration: none; display: inline-block; font-size: 14px; margin: 4px 2px; cursor: pointer; border-radius: 8px;'>Open Longhorn UI</button></a>"
+      - "URL:              http://{{ hostvars[groups['control_plane'][0]]['ansible_host'] }}:{{ longhorn_nodeport }}"
       - "Test PVC result:  {{ pvc_status.stdout | default('Skipped (already installed)') }}"
       - "============================================"

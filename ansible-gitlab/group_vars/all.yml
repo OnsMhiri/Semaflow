@@ -2,7 +2,7 @@
 # GitLab deployment variables
 
 # GitLab CE
-gitlab_root_password: "{{ lookup('env', 'GITLAB_ROOT_PASSWORD') | default('C  ', true) }}"
+gitlab_root_password: "{{ lookup('env', 'GITLAB_ROOT_PASSWORD') | default('admin', true) }}"
 gitlab_pat_name: "pipeline-token"
 gitlab_pat_scopes: "api"
 

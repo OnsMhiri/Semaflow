@@ -1,4 +1,11 @@
-# ansible-sonarqube
+<div align="center">
+  <h2>Semaflow: SonarQube Quality Automation</h2>
+</div>
+
+## Component Overview
+The **ansible-sonarqube** component deploys **SonarQube**, providing continuous inspection of code quality and detecting security vulnerabilities.
+
+---
 
 Automated SonarQube deployment on Kubernetes via Helm.
 
@@ -33,3 +40,6 @@ ansible-playbook site.yml
 
 - **URL:** `http://10.110.188.99:30090`
 - **Default credentials:** `admin` / `admin` (change password on first login)
+
+---
+*Part of the Semaflow Platform. Developed by Ons Mhiri and Ahmad Chakcha, and maintained at the Data Engineering & Semantics Unit.*

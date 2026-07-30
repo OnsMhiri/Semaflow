@@ -1,4 +1,11 @@
-# ansible-longhorn
+<div align="center">
+  <h2>Semaflow: Longhorn Distributed Storage</h2>
+</div>
+
+## Component Overview
+The **ansible-longhorn** component deploys Longhorn, a highly available, cloud-native distributed block storage system for Kubernetes stateful workloads.
+
+---
 
 Automated Longhorn distributed storage deployment on Kubernetes.
 
@@ -55,3 +62,6 @@ Key variables in `group_vars/all.yml`:
 - **URL:** `http://<CONTROLPLANE_IP>:30000` (no authentication)
 
 > Requires every host in the `workers` inventory group to have a free, unpartitioned extra disk (`/dev/vdb` by default) attached before running this playbook.
+
+---
+*Part of the Semaflow Platform. Developed by Ons Mhiri and Ahmad Chakcha, and maintained at the Data Engineering & Semantics Unit.*
