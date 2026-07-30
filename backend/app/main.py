@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import List, Optional
+import yaml
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -316,28 +317,27 @@ def get_credentials(component: str) -> dict:
             
         url = f"http://{gl_ip}"
         
-        # Fetch root password
-        res = subprocess.run(
-            ["ssh", "-i", str(ssh_key).replace("~", str(Path.home())), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", f"{ssh_user}@{gl_ip}", "cat /etc/gitlab/initial_root_password | grep Password: | awk '{print $2}'"],
-            capture_output=True, text=True, timeout=10
-        )
-        rc, out = res.returncode, res.stdout.strip()
-        
-        root_pass = out if rc == 0 and out else "Password may have expired (check /etc/gitlab/initial_root_password manually)"
-        
-        # Fetch PAT
-        res_pat = subprocess.run(
-            ["ssh", "-i", str(ssh_key).replace("~", str(Path.home())), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", f"{ssh_user}@{gl_ip}", "cat /tmp/gitlab_pat_token.txt"],
-            capture_output=True, text=True, timeout=10
-        )
-        rc_pat, pat = res_pat.returncode, res_pat.stdout.strip()
+        # Read root password from group_vars/all.yml
+        root_pass = "(not set)"
+        try:
+            gv_path = APP_ROOT / "ansible-gitlab" / "group_vars" / "all.yml"
+            gv_data = yaml.safe_load(gv_path.read_text(encoding="utf-8")) or {}
+            raw_pw = gv_data.get("gitlab_root_password", "")
+            # Strip Jinja2 default() wrapper if still templated
+            if raw_pw and not raw_pw.startswith("{{"):
+                root_pass = raw_pw
+            elif raw_pw:
+                # Extract the default value from {{ lookup(...) | default('VALUE', true) }}
+                import re as _re
+                m = _re.search(r"default\('([^']+)'", raw_pw)
+                root_pass = m.group(1) if m else raw_pw
+        except Exception as exc:
+            log.warning("Could not read gitlab_root_password from group_vars: %s", exc)
         
         return {
             "url": url,
             "username": "root",
             "password": root_pass,
-            "token_name": "pipeline-token (PAT)",
-            "token": pat if rc_pat == 0 else "Not found"
         }
         
     elif component == "argocd":

@@ -170,14 +170,21 @@ class HealthService:
 
     def check_sonarqube_health(self) -> Dict[str, Any]:
         """
-        Verify SonarQube pod is running and service exists.
+        Verify SonarQube pod is running (and ready) and service exists.
         """
-        rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get pods -n sonarqube -l app.kubernetes.io/name=sonarqube --field-selector=status.phase=Running -o name")
+        rc, out = self._ssh(
+            "KUBECONFIG=~/.kube/config kubectl get pods -n sonarqube -l app=sonarqube "
+            "-o jsonpath='{range .items[*]}{.status.phase}:{.status.containerStatuses[0].ready}{\"\\n\"}{end}'"
+        )
         if rc != 0:
              return {"verified": False, "error": "Failed to check pods", "details": out}
-             
-        pods_running = len(out.strip()) > 0
-        
+
+        # A pod can be phase=Running with its container not yet Ready (still starting up,
+        # e.g. DB migration on first boot) — only count it once both are true.
+        pods_running = any(
+            line.strip() == "Running:true" for line in out.strip().splitlines()
+        )
+
         rc, out = self._ssh("KUBECONFIG=~/.kube/config kubectl get svc sonarqube-sonarqube -n sonarqube")
         service_ok = rc == 0
         
@@ -185,7 +192,7 @@ class HealthService:
         
         error_msg = None
         if not pods_running:
-            error_msg = "SonarQube pod is not Running"
+            error_msg = "SonarQube pod is not Running/Ready"
         elif not service_ok:
             error_msg = "SonarQube service is missing"
             

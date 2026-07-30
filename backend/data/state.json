@@ -690,63 +690,80 @@
       "status": "deployed",
       "description": "Connectivity & system requirements check",
       "owner": "emna",
-      "last_updated": "2026-07-29T09:36:55.981089+00:00",
-      "last_job_id": "2ebd555e",
+      "last_updated": "2026-07-30T09:52:13.593004+00:00",
+      "last_job_id": "2b31bf07",
       "verified": false
     },
     {
       "name": "kubernetes_cluster",
       "tab": "cluster",
       "folder": "ansible-k8s",
-      "status": "remaining",
+      "status": "deployed",
       "description": "Kubernetes control plane + workers (includes OS prep)",
       "owner": "emna",
-      "last_updated": "2026-07-28T14:37:34.404685+00:00"
+      "last_updated": "2026-07-30T10:01:10.229446+00:00",
+      "last_job_id": "883f9f23",
+      "verified": true,
+      "verification_details": "OK"
     },
     {
       "name": "longhorn",
       "tab": "storage",
       "folder": "ansible-longhorn",
-      "status": "remaining",
+      "status": "deployed",
       "description": "Distributed storage",
       "owner": "emna",
-      "last_updated": "2026-07-28T14:37:34.404688+00:00"
+      "last_updated": "2026-07-30T10:04:16.653792+00:00",
+      "last_job_id": "da753f29",
+      "verified": true,
+      "verification_details": "OK"
     },
     {
       "name": "gitlab",
       "tab": "gitlab",
       "folder": "ansible-gitlab",
-      "status": "remaining",
+      "status": "deployed",
       "description": "GitLab CE + GitLab Runner",
       "owner": "emna",
-      "last_updated": "2026-07-28T14:37:34.404692+00:00"
+      "last_updated": "2026-07-30T10:18:38.103711+00:00",
+      "last_job_id": "d535b1cc",
+      "verified": false
     },
     {
       "name": "argocd",
       "tab": "argocd",
       "folder": "ansible-argocd",
-      "status": "remaining",
+      "status": "deployed",
       "description": "Argo CD GitOps controller",
       "owner": "emna",
-      "last_updated": "2026-07-28T14:37:34.404694+00:00"
+      "last_updated": "2026-07-30T11:03:51.635340+00:00",
+      "last_job_id": "adea7c49",
+      "verified": true,
+      "verification_details": "OK"
     },
     {
       "name": "monitoring",
       "tab": "monitoring",
       "folder": "ansible-monitoring",
-      "status": "remaining",
+      "status": "deployed",
       "description": "Grafana + Prometheus",
       "owner": "emna",
-      "last_updated": "2026-07-28T14:37:34.404696+00:00"
+      "last_updated": "2026-07-30T10:49:03.966056+00:00",
+      "last_job_id": "4bc69e61",
+      "verified": true,
+      "verification_details": "OK"
     },
     {
       "name": "sonarqube",
       "tab": "sonarqube",
       "folder": "ansible-sonarqube",
-      "status": "remaining",
+      "status": "deployed",
       "description": "SonarQube code quality stack",
       "owner": "emna",
-      "last_updated": "2026-07-28T14:37:34.404698+00:00"
+      "last_updated": "2026-07-30T10:31:23.218657+00:00",
+      "last_job_id": "7aa327be",
+      "verified": true,
+      "verification_details": "OK"
     },
     {
       "name": "reset",
@@ -1027,6 +1044,48 @@
         "app_name": "test",
         "namespace": "testf",
         "port": 8007,
+        "target_port": 5000,
+        "replicas": 1,
+        "env_vars": {}
+      }
+    },
+    "f7899fc3": {
+      "id": "f7899fc3",
+      "name": "app",
+      "repo_url": "http://10.110.188.126/root/app.git",
+      "branch": "main",
+      "branch_protected": false,
+      "owner": "emna",
+      "pipeline": [],
+      "issues": [],
+      "created_at": "2026-07-30T10:56:42.991269+00:00",
+      "updated_at": "2026-07-30T10:56:43.428667+00:00",
+      "deployment": {
+        "enabled": true,
+        "app_name": "app",
+        "namespace": "app",
+        "port": 8001,
+        "target_port": 5000,
+        "replicas": 1,
+        "env_vars": {}
+      }
+    },
+    "81e2d2cb": {
+      "id": "81e2d2cb",
+      "name": "app",
+      "repo_url": "http://10.110.188.126/root/app.git",
+      "branch": "main",
+      "branch_protected": false,
+      "owner": "emna",
+      "pipeline": [],
+      "issues": [],
+      "created_at": "2026-07-30T11:04:09.828647+00:00",
+      "updated_at": "2026-07-30T11:04:10.186988+00:00",
+      "deployment": {
+        "enabled": true,
+        "app_name": "app",
+        "namespace": "app",
+        "port": 8001,
         "target_port": 5000,
         "replicas": 1,
         "env_vars": {}
