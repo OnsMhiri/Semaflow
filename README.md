@@ -171,18 +171,14 @@ Once both servers are running, navigate to `http://localhost:8501` in your brows
  
 ## 🔗 SonarQube ↔ GitLab Integration
  
-When both GitLab and SonarQube are deployed, Semaflow's `ansible-gitlab` playbook automatically generates a SonarQube user token and registers it in GitLab's CI/CD variables (`SONAR_TOKEN` and `SONAR_HOST_URL`), so pipelines can run code analysis out of the box.
- 
-### ⚠️ Manual step — create and register the token yourself
- 
-If the automated integration fails, is skipped (`ignore_errors: yes` is used throughout the role, so failures are silent), or you're integrating SonarQube with a project/group that isn't covered by the global variable, you must create and register the token manually:
+### Manual step — create and register the token yourself
  
 1. **Create the SonarQube token**
    * Log in to SonarQube (`http://<CONTROL_PLANE_IP>:30090`).
    * Go to **My Account → Security → Generate Tokens**.
-   * Give it a name (e.g. `gitlab-pipeline-token`), choose an expiration, and click **Generate**.
+   * Give it a name (e.g. `SONAR_TOKEN`), choose an expiration, and click **Generate**.
    * Copy the token value immediately — it is shown only once.
-2. **Add it to GitLab as `SONAR_TOKEN`**
+2. **Add it to GitLab as a CI/CD variable (name of your choice, e.g. SONAR_TOKEN)**
    * In GitLab, go to your **Project → Settings → CI/CD → Variables** (or **Admin Area → Settings → CI/CD** for a global/instance-wide variable, as Semaflow does).
    * Click **Add variable**.
    * Set:
