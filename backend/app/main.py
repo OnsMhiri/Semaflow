@@ -297,11 +297,10 @@ def get_credentials(component: str) -> dict:
     """Fetch auto-generated credentials and UI access URL for a deployed component."""
     from .services.insights_service import InsightsService
     from .services.gitlab_service import _gitlab_host_from_inventory
-    import subprocess
     
     ins = InsightsService(inventory_service)
     try:
-        cp_ip, ssh_user, ssh_key = ins._get_ssh_params()
+        cp_ip, ssh_user, _ssh_key = ins._get_ssh_params()
     except Exception:
         return {"error": "Cannot resolve control plane IP"}
         
@@ -340,19 +339,10 @@ def get_credentials(component: str) -> dict:
         except Exception as exc:
             log.warning("Could not read gitlab_root_password from group_vars: %s", exc)
         
-        # Fetch PAT
-        res_pat = subprocess.run(
-            ["ssh", "-i", str(ssh_key).replace("~", str(Path.home())), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", f"{ssh_user}@{gl_ip}", "cat /tmp/gitlab_pat_token.txt"],
-            capture_output=True, text=True, timeout=10
-        )
-        rc_pat, pat = res_pat.returncode, res_pat.stdout.strip()
-        
         return {
             "url": url,
             "username": "root",
             "password": root_pass,
-            "token_name": "pipeline-token (PAT)",
-            "token": pat if rc_pat == 0 else "Not found"
         }
         
     elif component == "argocd":
