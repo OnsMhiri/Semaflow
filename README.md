@@ -163,7 +163,7 @@ streamlit run frontend/app.py --server.port 8501
 Once both servers are running, navigate to `http://localhost:8501` in your browser.
 
 1. **Authentication:** Sign in via the secure auth portal.
-2. **Bootstrap Phase:** Navigate to the **Bootstrap** tab on the sidebar. Semaflow will sequentially execute the `ansible-bootstrap`, `ansible-preflight`, and `ansible-k8s` playbooks to bring your 3-node CloudStack cluster online.
+2. **Bootstrap Phase:** Navigate to the **Bootstrap** tab on the sidebar. Semaflow will sequentially execute the `ansible-bootstrap` and `ansible-k8s` playbooks to bring your 3-node CloudStack cluster online.
 3. **Tool Deployments:** From the dashboard, deploy Longhorn, GitLab, ArgoCD, SonarQube, and Monitoring with a single click. The backend automatically targets the correct nodes (e.g., routing GitLab to Worker 1, and SonarQube to Worker 2) and streams live Ansible logs back to your browser.
 4. **Accessing Components:** Once deployed, Semaflow automatically extracts NodePorts and dynamically generated administrator credentials for each component, presenting them to you in the dashboard.
 
