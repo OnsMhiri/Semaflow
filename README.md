@@ -168,4 +168,43 @@ Once both servers are running, navigate to `http://localhost:8501` in your brows
 4. **Accessing Components:** Once deployed, Semaflow automatically extracts NodePorts and dynamically generated administrator credentials for each component, presenting them to you in the dashboard.
 
 ---
+ 
+## 🔗 SonarQube ↔ GitLab Integration
+ 
+When both GitLab and SonarQube are deployed, Semaflow's `ansible-gitlab` playbook automatically generates a SonarQube user token and registers it in GitLab's CI/CD variables (`SONAR_TOKEN` and `SONAR_HOST_URL`), so pipelines can run code analysis out of the box.
+ 
+### ⚠️ Manual step — create and register the token yourself
+ 
+If the automated integration fails, is skipped (`ignore_errors: yes` is used throughout the role, so failures are silent), or you're integrating SonarQube with a project/group that isn't covered by the global variable, you must create and register the token manually:
+ 
+1. **Create the SonarQube token**
+   * Log in to SonarQube (`http://<CONTROL_PLANE_IP>:30090`).
+   * Go to **My Account → Security → Generate Tokens**.
+   * Give it a name (e.g. `gitlab-pipeline-token`), choose an expiration, and click **Generate**.
+   * Copy the token value immediately — it is shown only once.
+2. **Add it to GitLab as `SONAR_TOKEN`**
+   * In GitLab, go to your **Project → Settings → CI/CD → Variables** (or **Admin Area → Settings → CI/CD** for a global/instance-wide variable, as Semaflow does).
+   * Click **Add variable**.
+   * Set:
+      * **Key:** `SONAR_TOKEN`
+      * **Value:** the token you just generated
+      * **Type:** Variable
+      * **Protect variable:** optional, based on your branch protection policy
+      * **Mask variable:** ✅ enabled (required for GitLab to accept it, since it contains no whitespace and is long enough)
+   * Save.
+   * Also make sure a `SONAR_HOST_URL` variable exists, pointing at your SonarQube instance (e.g. `http://<CONTROL_PLANE_IP>:30090`), if it isn't already set.
+3. **Reference it in your `.gitlab-ci.yml`**
+```yaml
+sonarqube-check:
+  stage: test
+  image: sonarsource/sonar-scanner-cli:latest
+  variables:
+    SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
+  script:
+    - sonar-scanner -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.token=$SONAR_TOKEN
+```
+ 
+Once the variable is set, any pipeline in scope (project-level or instance-wide, depending on where you added it) will pick up `$SONAR_TOKEN` automatically without exposing it in logs or the repository.
+ 
+---
 *Developed by Ons Mhiri and Ahmad Chakcha, and maintained at the Data Engineering & Semantics Unit.*
