@@ -936,6 +936,80 @@
       "description": "Reset / cleanup of the entire platform",
       "owner": "sami",
       "last_updated": "2026-07-31T09:31:51.663288+00:00"
+    },
+    {
+      "name": "bootstrap",
+      "tab": "cluster",
+      "folder": "ansible-bootstrap",
+      "status": "failed",
+      "description": "Connectivity & system requirements check",
+      "owner": "test",
+      "last_updated": "2026-07-31T13:13:23.033792+00:00",
+      "last_job_id": "407c54f0",
+      "verified": false
+    },
+    {
+      "name": "kubernetes_cluster",
+      "tab": "cluster",
+      "folder": "ansible-k8s",
+      "status": "remaining",
+      "description": "Kubernetes control plane + workers (includes OS prep)",
+      "owner": "test",
+      "last_updated": "2026-07-31T13:08:44.859105+00:00"
+    },
+    {
+      "name": "longhorn",
+      "tab": "storage",
+      "folder": "ansible-longhorn",
+      "status": "remaining",
+      "description": "Distributed storage",
+      "owner": "test",
+      "last_updated": "2026-07-31T13:08:44.859107+00:00"
+    },
+    {
+      "name": "gitlab",
+      "tab": "gitlab",
+      "folder": "ansible-gitlab",
+      "status": "remaining",
+      "description": "GitLab CE + GitLab Runner",
+      "owner": "test",
+      "last_updated": "2026-07-31T13:08:44.859109+00:00"
+    },
+    {
+      "name": "argocd",
+      "tab": "argocd",
+      "folder": "ansible-argocd",
+      "status": "remaining",
+      "description": "Argo CD GitOps controller",
+      "owner": "test",
+      "last_updated": "2026-07-31T13:08:44.859111+00:00"
+    },
+    {
+      "name": "monitoring",
+      "tab": "monitoring",
+      "folder": "ansible-monitoring",
+      "status": "remaining",
+      "description": "Grafana + Prometheus",
+      "owner": "test",
+      "last_updated": "2026-07-31T13:08:44.859113+00:00"
+    },
+    {
+      "name": "sonarqube",
+      "tab": "sonarqube",
+      "folder": "ansible-sonarqube",
+      "status": "remaining",
+      "description": "SonarQube code quality stack",
+      "owner": "test",
+      "last_updated": "2026-07-31T13:08:44.859115+00:00"
+    },
+    {
+      "name": "reset",
+      "tab": "reset",
+      "folder": "ansible-reset",
+      "status": "remaining",
+      "description": "Reset / cleanup of the entire platform",
+      "owner": "test",
+      "last_updated": "2026-07-31T13:08:44.859116+00:00"
     }
   ],
   "projects": {

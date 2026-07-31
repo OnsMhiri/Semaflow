@@ -85,6 +85,8 @@ def render_gitlab():
         st.markdown("### 🔑 Access Credentials")
         try:
             creds = get_tool_credentials("gitlab")
+            # Hide pipeline token / PAT from the UI
+            creds = {k: v for k, v in creds.items() if "pat" not in str(k).lower() and "pipeline" not in str(k).lower()}
             credentials_card(creds)
         except Exception as exc:
             st.error(f"Could not load credentials: {str(exc)}")
