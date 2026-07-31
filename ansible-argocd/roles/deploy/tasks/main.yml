@@ -76,7 +76,6 @@
     -p '{"spec": {"type": "NodePort", "ports": [{"port": 443, "nodePort": {{ argocd_nodeport }}, "name": "https"}]}}'
   register: patch_svc
   changed_when: "'patched' in patch_svc.stdout"
-  when: argocd_installed.rc != 0
 
 - name: Get ArgoCD initial admin password
   shell: >
