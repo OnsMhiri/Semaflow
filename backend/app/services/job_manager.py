@@ -19,6 +19,7 @@ class Job:
     component: str
     folder: str
     command: str
+    owner: str = ""  # Track which user owns this job
     status: str = "queued"  # queued | running | success | failed
     return_code: Optional[int] = None
     started_at: Optional[str] = None
@@ -37,6 +38,7 @@ class Job:
                 "component": self.component,
                 "folder": self.folder,
                 "command": self.command,
+                "owner": self.owner,
                 "status": self.status,
                 "return_code": self.return_code,
                 "started_at": self.started_at,
@@ -84,6 +86,7 @@ class JobManager:
         vm_passwords: Optional[Dict[str, str]] = None,
         ssh_sudo_user: Optional[str] = None,
         vm_sudo_users: Optional[Dict[str, str]] = None,
+        owner: str = "",
     ) -> str:
         job_id = str(uuid4())[:8]
         # Always pass -i explicitly so Ansible picks up the inventory even when
@@ -95,6 +98,7 @@ class JobManager:
             component=component,
             folder=folder,
             command=" ".join(command_parts),
+            owner=owner,
         )
         with self._global_lock:
             self._jobs[job_id] = job
@@ -209,10 +213,12 @@ class JobManager:
     def get_job(self, job_id: str) -> Optional[Job]:
         return self._jobs.get(job_id)
 
-    def list_jobs(self, component: Optional[str] = None) -> List[Job]:
+    def list_jobs(self, component: Optional[str] = None, owner: Optional[str] = None) -> List[Job]:
         jobs = list(self._jobs.values())
         if component:
             jobs = [j for j in jobs if j.component == component]
+        if owner:
+            jobs = [j for j in jobs if j.owner == owner]
         return sorted(jobs, key=lambda j: j.started_at or "", reverse=True)
 
     # -- workflow (sequential chain of jobs) -----------------------------
@@ -221,6 +227,7 @@ class JobManager:
         components: List[str],
         folder_lookup: Dict[str, str],
         on_job_done: Optional[OnJobDone] = None,
+        owner: str = "",
     ) -> str:
         workflow_id = str(uuid4())[:8]
         workflow = Workflow(id=workflow_id, components=components)
@@ -229,7 +236,7 @@ class JobManager:
 
         thread = threading.Thread(
             target=self._run_workflow,
-            args=(workflow, folder_lookup, on_job_done),
+            args=(workflow, folder_lookup, on_job_done, owner),
             daemon=True,
         )
         thread.start()
@@ -240,6 +247,7 @@ class JobManager:
         workflow: Workflow,
         folder_lookup: Dict[str, str],
         on_job_done: Optional[OnJobDone],
+        owner: str = "",
     ) -> None:
         # Always pass -i explicitly so Ansible picks up the inventory even when
         # ansible.cfg is ignored (WSL world-writable directory warning).
@@ -254,6 +262,7 @@ class JobManager:
                 component=component,
                 folder=folder,
                 command=f"ansible-playbook -i {inv} site.yml",
+                owner=owner,
             )
             with self._global_lock:
                 self._jobs[job_id] = job

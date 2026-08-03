@@ -130,8 +130,11 @@ class StateService:
         except (json.JSONDecodeError, OSError):
             return
 
-        # Load saved components - replace default components entirely
-        self.component_states = raw.get("components", [])
+        # Load saved components - preserve all persisted user data
+        loaded_components = raw.get("components", [])
+        if loaded_components:
+            self.component_states = loaded_components
+        # If no components were saved, keep the default ones (for backward compatibility)
 
         for project_dict in raw.get("projects", {}).values():
             try:
@@ -314,6 +317,7 @@ class StateService:
         """
         Ensure user has all default components initialized.
         Creates missing components with 'remaining' status.
+        This is called on login and when listing/getting platform status.
         """
         if not owner:
             return
@@ -330,11 +334,14 @@ class StateService:
                     new_item = dict(template)
                     new_item["owner"] = owner
                     new_item["last_updated"] = _now()
+                    new_item["verified"] = False  # Initialize verification status
                     self.component_states.append(new_item)
                     created = True
             
             if created:
                 self._save()
+                import logging
+                logging.info(f"Initialized {len([t for t in DEFAULT_COMPONENTS if t['name'] not in existing_names])} components for user: {owner}")
     
     def _create_user_component(self, component_name: str, owner: str) -> Optional[dict]:
         """

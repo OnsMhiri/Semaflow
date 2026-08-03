@@ -78,7 +78,11 @@ def _init_state():
     # Other state variables
     st.session_state.setdefault("nav", "Overview")
     st.session_state.setdefault("dark_mode", False)
-    st.session_state.setdefault("seen_landing", False)
+    # If user is authenticated (has valid session), skip landing page
+    if st.session_state.get("authenticated", False):
+        st.session_state.setdefault("seen_landing", True)
+    else:
+        st.session_state.setdefault("seen_landing", False)
 
 
 # Initialize state

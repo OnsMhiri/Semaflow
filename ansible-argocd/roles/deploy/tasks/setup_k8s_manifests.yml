@@ -98,7 +98,7 @@
 
 - name: Set detected app_target_port fact
   set_fact:
-    app_target_port: "{{ (app_dockerfile_raw is success and app_dockerfile_raw.content is defined and app_dockerfile_raw.content | regex_search('(?i)EXPOSE\\s+(\\d+)', '\\1')) | ternary(app_dockerfile_raw.content | regex_search('(?i)EXPOSE\\s+(\\d+)', '\\1') | first, app_target_port | default('5000')) }}"
+    app_target_port: "{{ ((app_dockerfile_raw.content | default('')) | regex_search('(?i)EXPOSE\\s+(\\d+)', '\\1') | default(['5000'], true)) | first }}"
   when: app_repo_name is defined and app_repo_name != ""
 
 # ── Deployment manifest ───────────────────────────────────────────────────────

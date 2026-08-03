@@ -38,6 +38,7 @@ class AnsibleService:
         vm_passwords: Optional[Dict[str, str]] = None,
         ssh_sudo_user: Optional[str] = None,
         vm_sudo_users: Optional[Dict[str, str]] = None,
+        owner: str = "",
     ) -> str:
         """Starts a single component's playbook as a background job and
         returns the job id immediately (non-blocking)."""
@@ -51,9 +52,10 @@ class AnsibleService:
             vm_passwords=vm_passwords,
             ssh_sudo_user=ssh_sudo_user,
             vm_sudo_users=vm_sudo_users,
+            owner=owner,
         )
 
-    def trigger_workflow(self, components: List[str], on_job_done: Optional[OnJobDone] = None) -> str:
+    def trigger_workflow(self, components: List[str], on_job_done: Optional[OnJobDone] = None, owner: str = "") -> str:
         """Starts a sequential chain of playbooks (e.g. bootstrap -> preflight
         -> k8s) as a background workflow and returns the workflow id."""
         for component in components:
@@ -62,4 +64,5 @@ class AnsibleService:
             components=components,
             folder_lookup=self.WORKFLOW_FOLDERS,
             on_job_done=on_job_done,
+            owner=owner,
         )

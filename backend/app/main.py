@@ -112,6 +112,7 @@ def _start_job_and_mark_running(
         vm_passwords=vm_passwords,
         ssh_sudo_user=ssh_sudo_user,
         vm_sudo_users=vm_sudo_users,
+        owner=owner,
     )
     state_service.mark_running(component, job_id, owner)
     return job_id
@@ -208,7 +209,7 @@ def create_cluster(request: ClusterCreateRequest, owner: str = Query(default="")
         def _done_with_owner(comp: str, success: bool, job_id: str) -> None:
             _on_job_done(comp, success, job_id, owner)
         
-        workflow_id = ansible_service.trigger_workflow(request.workflow, on_job_done=_done_with_owner)
+        workflow_id = ansible_service.trigger_workflow(request.workflow, on_job_done=_done_with_owner, owner=owner)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -426,35 +427,10 @@ def get_credentials(component: str) -> dict:
 def list_jobs(component: Optional[str] = Query(default=None), owner: str = Query(default="")) -> List[JobSummary]:
     """
     List jobs, optionally filtered by component and owner.
-    If owner is provided, only return jobs that belong to that user's components.
+    If owner is provided, only return jobs that belong to that user.
     """
-    all_jobs = job_manager.list_jobs(component=component)
-    
-    if not owner:
-        # No owner filter - return all jobs
-        return [_job_to_summary(job, "") for job in all_jobs]
-    
-    # Get all component states for this owner
-    try:
-        user_components = state_service.list_components(owner=owner)
-        # Get all job IDs associated with this user's components
-        user_job_ids = {
-            comp.get("last_job_id") 
-            for comp in user_components 
-            if comp.get("last_job_id")
-        }
-        
-        # Filter jobs to only those belonging to this user
-        user_jobs = [
-            job for job in all_jobs 
-            if job.snapshot().get("id") in user_job_ids
-        ]
-        
-        return [_job_to_summary(job, owner) for job in user_jobs]
-        
-    except Exception:
-        # If filtering fails, return empty to be safe
-        return []
+    all_jobs = job_manager.list_jobs(component=component, owner=owner if owner else None)
+    return [_job_to_summary(job, owner) for job in all_jobs]
 
 
 @app.get("/jobs/{job_id}", response_model=JobDetail)
@@ -492,6 +468,8 @@ def platform_status(owner: str = Query(...)) -> dict:
     if not owner:
         raise HTTPException(status_code=400, detail="owner parameter is required for tenant isolation")
     try:
+        # Ensure user has all components initialized
+        state_service._ensure_user_components(owner)
         return state_service.get_platform_status(owner=owner)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -503,6 +481,8 @@ def list_components(owner: str = Query(...)) -> List[ComponentState]:
     if not owner:
         raise HTTPException(status_code=400, detail="owner parameter is required for tenant isolation")
     try:
+        # Ensure user has all components initialized
+        state_service._ensure_user_components(owner)
         components = state_service.list_components(owner=owner)
         return [ComponentState(**c) for c in components]
     except ValueError as exc:
@@ -626,6 +606,7 @@ def deploy_project_to_argocd(project_id: str, owner: str = Query(default="")) ->
             "argocd",
             extra_args=["-e", extra_vars],
             on_done=_on_deploy_done,
+            owner=owner,
         )
         
         return {

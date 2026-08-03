@@ -157,6 +157,7 @@ def save_session(username: str, full_name: str):
     st.session_state.username = username
     st.session_state.full_name = full_name
     st.session_state.session_start = timestamp
+    st.session_state.seen_landing = True  # Mark landing as seen on login
     
     # Create secure session token
     token = _create_session_token(username, full_name, timestamp)
@@ -174,9 +175,11 @@ def _ensure_user_state_initialized(username: str):
     This happens on login to ensure backward compatibility.
     """
     try:
-        from utils.api_client import get_platform_status
-        # This call will trigger state initialization if needed
+        from utils.api_client import get_platform_status, list_projects
+        # These calls will trigger state initialization if needed
         get_platform_status(owner=username)
+        # Also trigger project list to ensure data is persisted for this user
+        list_projects(owner=username)
     except Exception:
         # If it fails, it's okay - will be initialized on first use
         pass

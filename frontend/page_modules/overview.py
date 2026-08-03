@@ -275,7 +275,7 @@ def render_overview():
     )
 
     try:
-        jobs = list_jobs()  # Automatically includes current user's owner parameter
+        jobs = list_jobs(owner=username)  # Filter by current user
     except Exception:
         jobs = []
 
