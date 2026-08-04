@@ -240,15 +240,61 @@ def render_gitlab():
                     )
         elif "runners" in insights and insights["runners"]:
             # Fallback: show runner pods
-            st.markdown("**GitLab Runner Pods**")
-            for r in insights["runners"]:
+            runners = insights["runners"]
+            
+            st.markdown(
+                """
+                <div style="font-weight:700;font-size:1rem;color:#221C33;
+                            margin-bottom:0.8rem;display:flex;align-items:center;gap:8px;">
+                    <span>🏃</span> GitLab Runner Pods
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            
+            for r in runners:
                 phase = r.get("phase", "Unknown")
-                phase_color = "#0D9456" if phase == "Running" else "#F79009"
+                name = r.get("name", 'unknown-runner')
+                
+                # Color and icon based on phase
+                if phase == "Running":
+                    phase_color, phase_bg, phase_icon = "#0D9456", "#E7F9F0", "✅"
+                elif phase == "Pending":
+                    phase_color, phase_bg, phase_icon = "#F59E0B", "#FFF7ED", "⏳"
+                elif phase == "Failed":
+                    phase_color, phase_bg, phase_icon = "#DC2626", "#FEF2F2", "❌"
+                else:
+                    phase_color, phase_bg, phase_icon = "#6B7280", "#F3F4F6", "⚪"
+                
                 st.markdown(
-                    f"<div style='padding:8px 12px;border-bottom:1px solid #F0EBFF;'>"
-                    f"<b style='color:#221C33;font-size:0.85rem;'>{r.get('name','')}</b> "
-                    f"<span style='color:{phase_color};font-weight:600;font-size:0.8rem;'>{phase}</span>"
-                    f"</div>",
+                    f"""
+                    <div style="background:#FFFFFF;border:1px solid #E0D8F5;border-left:4px solid {phase_color};
+                                border-radius:12px;padding:1rem 1.3rem;margin-bottom:0.7rem;
+                                box-shadow:0 2px 6px rgba(80,30,160,0.05);
+                                transition:all 0.2s ease;">
+                        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.8rem;">
+                            <div style="display:flex;align-items:center;gap:0.9rem;">
+                                <div style="width:36px;height:36px;border-radius:8px;
+                                            background:linear-gradient(135deg,#E24329,#FCA326);
+                                            display:flex;align-items:center;justify-content:center;
+                                            color:#FFF;font-size:1rem;flex-shrink:0;font-weight:700;">R</div>
+                                <div>
+                                    <div style="font-weight:600;color:#1A1433;font-size:0.88rem;
+                                                font-family:monospace;letter-spacing:-0.02em;">{name}</div>
+                                    <div style="font-size:0.7rem;color:#8B85A0;margin-top:2px;font-weight:500;">
+                                        GitLab Runner Pod</div>
+                                </div>
+                            </div>
+                            <div style="display:inline-flex;align-items:center;gap:8px;
+                                        background:{phase_bg};border:1px solid {phase_color}40;
+                                        border-radius:20px;padding:6px 16px;">
+                                <span style="font-size:0.9rem;">{phase_icon}</span>
+                                <span style="font-size:0.8rem;font-weight:700;color:{phase_color};
+                                             text-transform:capitalize;">{phase}</span>
+                            </div>
+                        </div>
+                    </div>
+                    """,
                     unsafe_allow_html=True,
                 )
         else:

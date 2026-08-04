@@ -164,10 +164,52 @@ def render_monitoring():
         if "error" in insights:
             st.error(f"Could not load insights: {insights['error']}")
         elif "firing_alerts" in insights and insights["firing_alerts"]:
-            st.metric("Total Firing Alerts", insights.get("total_firing", len(insights["firing_alerts"])))
-            st.dataframe(insights["firing_alerts"], use_container_width=True)
+            alerts = insights["firing_alerts"]
+            total = insights.get("total_firing", len(alerts))
+            
+            st.metric("🚨 Firing Alerts", total)
+            
+            # Convert to clean pandas DataFrame
+            import pandas as pd
+            
+            clean_data = []
+            for alert in alerts:
+                alert_name = alert.get("name", "Unknown")
+                severity = alert.get("severity", "warning")
+                summary = alert.get("summary", "")
+                active_at = alert.get("activeAt", "")
+                
+                # Format timestamp
+                if active_at and "T" in str(active_at):
+                    try:
+                        active_at = str(active_at).replace("T", " ").split(".")[0]
+                    except:
+                        pass
+                
+                clean_data.append({
+                    "Alert": alert_name,
+                    "Severity": severity.upper(),
+                    "Summary": summary,
+                    "Active Since": active_at
+                })
+            
+            df = pd.DataFrame(clean_data)
+            st.dataframe(df, use_container_width=True, hide_index=True)
         else:
-            st.success("No firing alerts! Monitoring API accessible and system is healthy.")
+            st.markdown(
+                """
+                <div style="background:linear-gradient(135deg,#E7F9F0 0%,#D1FAE5 100%);
+                            border:1px solid #12B76A;border-radius:14px;
+                            padding:1.8rem 2rem;text-align:center;margin:1rem 0;">
+                    <div style="font-size:2.5rem;margin-bottom:0.6rem;">✅</div>
+                    <div style="font-weight:700;color:#0D9456;font-size:1.1rem;margin-bottom:0.4rem;">
+                        All Clear!</div>
+                    <div style="font-size:0.88rem;color:#047857;font-weight:500;">
+                        No firing alerts. Monitoring API accessible and system is healthy.</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
     large_spacer()
 
