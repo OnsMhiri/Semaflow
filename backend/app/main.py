@@ -389,7 +389,7 @@ def get_credentials(component: str) -> dict:
             "url": grafana_url,
             "prometheus_url": prom_url,
             "username": "admin",
-            "password": "prom-operator",
+            "password": "admin",
         }
         
     elif component == "longhorn":

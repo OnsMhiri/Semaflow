@@ -9,6 +9,7 @@ Per-user overview dashboard.
 """
 
 from datetime import datetime, timedelta, timezone
+import time
 
 import plotly.graph_objects as go
 import streamlit as st
@@ -99,6 +100,11 @@ def render_overview():
     username  = st.session_state.get("username", "")
     full_name = st.session_state.get("full_name", "") or username
 
+    # ── auto-refresh for live updates ─────────────────────────────────────────
+    # Check if there are any active jobs and auto-refresh every 3 seconds
+    if "overview_last_refresh" not in st.session_state:
+        st.session_state.overview_last_refresh = time.time()
+    
     # ── personalised welcome banner ───────────────────────────────────────────
     hour = datetime.now().hour
     greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 18 else "Good evening"
@@ -158,6 +164,15 @@ def render_overview():
     total           = len(_TOOL_ORDER)
     running_tools   = [t for t in tools if t["status"] == "running"]
     failed_tools    = [t for t in tools if t["status"] == "failed"]
+
+    # Also check for actual running jobs from the job system
+    try:
+        active_jobs = [j for j in list_jobs(owner=username) if j.get("status") == "running"]
+        # If there are active jobs but no running tools, there might be a status sync issue
+        if active_jobs and not running_tools:
+            running_tools = active_jobs  # Use job count as fallback
+    except Exception:
+        active_jobs = []
 
     # ── top metrics ───────────────────────────────────────────────────────────
     c1, c2, c3, c4 = st.columns(4)
@@ -359,3 +374,9 @@ def render_overview():
                     font=dict(size=11, color="#5A5278")),
     )
     st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
+    # ── auto-refresh for dynamic updates ──────────────────────────────────────
+    # Automatically refresh every 3 seconds when there are running jobs
+    if running_tools:
+        time.sleep(3)
+        st.rerun()
