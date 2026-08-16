@@ -1,0 +1,18 @@
+---
+# SonarQube deployment variables
+
+sonarqube_namespace: "sonarqube"
+sonarqube_nodeport: 30090
+sonarqube_storage_class: "longhorn"
+sonarqube_storage_size: "10Gi"
+sonarqube_monitoring_passcode: "{{ lookup('env', 'SONARQUBE_PASSCODE') | default('changeme', true) }}"
+
+# Admin credentials — update sonarqube_admin_password to the password you chose on first SonarQube login
+sonarqube_admin_user: "admin"
+sonarqube_admin_password: "{{ lookup('env', 'SONARQUBE_ADMIN_PASSWORD') | default('admin', true) }}"
+
+# Helm
+sonarqube_helm_repo_name: "sonarqube"
+sonarqube_helm_repo_url: "https://SonarSource.github.io/helm-chart-sonarqube"
+sonarqube_helm_release_name: "sonarqube"
+sonarqube_helm_chart: "sonarqube/sonarqube"

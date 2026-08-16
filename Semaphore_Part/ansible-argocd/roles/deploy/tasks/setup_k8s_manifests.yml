@@ -1,0 +1,222 @@
+---
+# setup_k8s_manifests.yml
+# Creates the k8s-manifests GitLab repo (if it doesn't exist),
+# renders the k8s templates as base64, and pushes them under apps/<app_name>/.
+# Uses GET-before-POST/PUT for idempotency.
+# ArgoCD then watches this repo instead of the application code repo.
+
+- name: Read auto-generated Classic GitLab PAT from gitlab_node
+  slurp:
+    src: /etc/gitlab/ansible_token.txt
+  register: node_gitlab_pat
+  delegate_to: "{{ groups['gitlab_node'][0] }}"
+  ignore_errors: true
+
+- name: Check if admin GitLab PAT file exists on controller
+  stat:
+    path: /tmp/gitlab_pat_token.txt
+  register: admin_pat_file
+  delegate_to: localhost
+  become: false
+  ignore_errors: true
+
+- name: Read admin GitLab PAT content from controller if available
+  slurp:
+    src: /tmp/gitlab_pat_token.txt
+  register: admin_pat_slurp
+  delegate_to: localhost
+  become: false
+  when: admin_pat_file.stat is defined and admin_pat_file.stat.exists
+  ignore_errors: true
+
+- name: Set active GitLab token fact
+  set_fact:
+    active_gitlab_token: >-
+      {{
+        (node_gitlab_pat is success and node_gitlab_pat.content is defined)
+        | ternary(
+            node_gitlab_pat.content | b64decode | trim,
+            (admin_pat_slurp is success and admin_pat_slurp.content is defined)
+            | ternary(admin_pat_slurp.content | b64decode | trim, gitlab_token)
+          )
+      }}
+
+- name: Check if k8s-manifests repo already exists in GitLab
+  uri:
+    url: "http://{{ gitlab_ip }}/api/v4/projects/root%2F{{ k8s_manifests_repo_name }}"
+    method: GET
+    headers:
+      PRIVATE-TOKEN: "{{ active_gitlab_token }}"
+    status_code: [200, 404]
+    validate_certs: false
+  register: k8s_repo_check
+
+- name: Create k8s-manifests repo in GitLab
+  uri:
+    url: "http://{{ gitlab_ip }}/api/v4/projects"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ active_gitlab_token }}"
+      Content-Type: "application/json"
+    body_format: json
+    body:
+      name: "{{ k8s_manifests_repo_name }}"
+      visibility: "private"
+      initialize_with_readme: true
+      default_branch: "main"
+    status_code: 201
+    validate_certs: false
+  when: k8s_repo_check.status is defined and k8s_repo_check.status == 404
+
+- name: Ensure k8s-manifests repo visibility is private
+  uri:
+    url: "http://{{ gitlab_ip }}/api/v4/projects/root%2F{{ k8s_manifests_repo_name }}"
+    method: PUT
+    headers:
+      PRIVATE-TOKEN: "{{ active_gitlab_token }}"
+      Content-Type: "application/json"
+    body_format: json
+    body:
+      visibility: "private"
+    status_code: 200
+    validate_certs: false
+  when: k8s_repo_check.status is defined and k8s_repo_check.status == 200
+
+# ── Auto-Detect Container Port from Dockerfile ───────────────────────────────
+
+- name: Fetch Dockerfile from app repo to detect exposed port
+  uri:
+    url: "http://{{ gitlab_ip }}/api/v4/projects/root%2F{{ app_repo_name }}/repository/files/Dockerfile/raw?ref=main"
+    method: GET
+    headers:
+      PRIVATE-TOKEN: "{{ active_gitlab_token }}"
+    status_code: [200, 404]
+    validate_certs: false
+  register: app_dockerfile_raw
+  ignore_errors: true
+  when: app_repo_name is defined and app_repo_name != ""
+
+- name: Set detected app_target_port fact
+  set_fact:
+    app_target_port: "{{ ((app_dockerfile_raw.content | default('')) | regex_search('(?i)EXPOSE\\s+(\\d+)', '\\1') | default(['5000'], true)) | first }}"
+  when: app_repo_name is defined and app_repo_name != ""
+
+# ── Deployment manifest ───────────────────────────────────────────────────────
+
+- name: Check if deployment manifest already exists in k8s-manifests repo
+  uri:
+    url: "http://{{ gitlab_ip }}/api/v4/projects/root%2F{{ k8s_manifests_repo_name }}/repository/files/apps%2F{{ app_name }}%2Fdeployment.yaml?ref=main"
+    method: GET
+    headers:
+      PRIVATE-TOKEN: "{{ active_gitlab_token }}"
+    status_code: [200, 404]
+    validate_certs: false
+  register: deployment_file_check
+
+- name: Create deployment manifest in k8s-manifests repo
+  uri:
+    url: "http://{{ gitlab_ip }}/api/v4/projects/root%2F{{ k8s_manifests_repo_name }}/repository/files/apps%2F{{ app_name }}%2Fdeployment.yaml"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ active_gitlab_token }}"
+      Content-Type: "application/json"
+    body_format: json
+    body:
+      branch: "main"
+      encoding: "base64"
+      content: "{{ lookup('template', 'k8s/deployment.yaml.j2') | b64encode }}"
+      commit_message: "Add deployment manifest for {{ app_name }}"
+    status_code: 201
+    validate_certs: false
+  when: deployment_file_check.status is defined and deployment_file_check.status == 404
+
+- name: Update deployment manifest in k8s-manifests repo
+  uri:
+    url: "http://{{ gitlab_ip }}/api/v4/projects/root%2F{{ k8s_manifests_repo_name }}/repository/files/apps%2F{{ app_name }}%2Fdeployment.yaml"
+    method: PUT
+    headers:
+      PRIVATE-TOKEN: "{{ active_gitlab_token }}"
+      Content-Type: "application/json"
+    body_format: json
+    body:
+      branch: "main"
+      encoding: "base64"
+      content: "{{ lookup('template', 'k8s/deployment.yaml.j2') | b64encode }}"
+      commit_message: "Update deployment manifest for {{ app_name }}"
+    status_code: 200
+    validate_certs: false
+  when: deployment_file_check.status is defined and deployment_file_check.status == 200
+
+# ── Service manifest ──────────────────────────────────────────────────────────
+
+- name: Check if service manifest already exists in k8s-manifests repo
+  uri:
+    url: "http://{{ gitlab_ip }}/api/v4/projects/root%2F{{ k8s_manifests_repo_name }}/repository/files/apps%2F{{ app_name }}%2Fservice.yaml?ref=main"
+    method: GET
+    headers:
+      PRIVATE-TOKEN: "{{ active_gitlab_token }}"
+    status_code: [200, 404]
+    validate_certs: false
+  register: service_file_check
+
+- name: Create service manifest in k8s-manifests repo
+  uri:
+    url: "http://{{ gitlab_ip }}/api/v4/projects/root%2F{{ k8s_manifests_repo_name }}/repository/files/apps%2F{{ app_name }}%2Fservice.yaml"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ active_gitlab_token }}"
+      Content-Type: "application/json"
+    body_format: json
+    body:
+      branch: "main"
+      encoding: "base64"
+      content: "{{ lookup('template', 'k8s/service.yaml.j2') | b64encode }}"
+      commit_message: "Add service manifest for {{ app_name }}"
+    status_code: 201
+    validate_certs: false
+  when: service_file_check.status is defined and service_file_check.status == 404
+
+- name: Update service manifest in k8s-manifests repo
+  uri:
+    url: "http://{{ gitlab_ip }}/api/v4/projects/root%2F{{ k8s_manifests_repo_name }}/repository/files/apps%2F{{ app_name }}%2Fservice.yaml"
+    method: PUT
+    headers:
+      PRIVATE-TOKEN: "{{ active_gitlab_token }}"
+      Content-Type: "application/json"
+    body_format: json
+    body:
+      branch: "main"
+      encoding: "base64"
+      content: "{{ lookup('template', 'k8s/service.yaml.j2') | b64encode }}"
+      commit_message: "Update service manifest for {{ app_name }}"
+    status_code: 200
+    validate_certs: false
+  when: service_file_check.status is defined and service_file_check.status == 200
+
+# ── Register repo with ArgoCD ─────────────────────────────────────────────────
+
+- name: Register k8s-manifests repo in ArgoCD via Kubernetes Secret
+  shell: >
+    kubectl create secret generic repo-{{ k8s_manifests_repo_name }}
+    -n {{ argocd_namespace }}
+    --from-literal=url=http://{{ gitlab_ip }}/root/{{ k8s_manifests_repo_name }}.git
+    --from-literal=username=oauth2
+    --from-literal=password={{ active_gitlab_token }}
+    --from-literal=type=git
+    --from-literal=project=default
+    --dry-run=client -o yaml | kubectl apply -f -
+  register: secret_repo_reg
+  changed_when: "'configured' in secret_repo_reg.stdout or 'created' in secret_repo_reg.stdout"
+
+- name: Label k8s-manifests repo secret for ArgoCD
+  command: >
+    kubectl label secret repo-{{ k8s_manifests_repo_name }}
+    argocd.argoproj.io/secret-type=repository
+    -n {{ argocd_namespace }}
+    --overwrite
+  changed_when: false
+
+- name: Refresh ArgoCD repository server cache
+  command: kubectl -n {{ argocd_namespace }} rollout restart deployment/argocd-repo-server
+  when: secret_repo_reg.changed
+  ignore_errors: true

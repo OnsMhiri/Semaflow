@@ -1,0 +1,92 @@
+---
+# Playbook - GitLab CE and GitLab Runner Deployment
+
+- name: 📋 GitLab Deployment Information
+  hosts: localhost
+  connection: local
+  gather_facts: no
+  become: no
+  tasks:
+    - name: Display deployment information
+      debug:
+        msg:
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  PHASE 3: GITLAB CI/CD PLATFORM                               ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📝 This playbook will:"
+          - "  ✓ Install GitLab CE natively on Worker 1 (16GB RAM required)"
+          - "  ✓ Configure GitLab with root password"
+          - "  ✓ Set up GitLab Runner via Helm"
+          - "  ✓ Configure SonarQube integration"
+          - "  ✓ Configure ArgoCD integration"
+          - ""
+          - "🎯 Target node: {{ groups['gitlab_node'] | map('extract', hostvars, 'ansible_host') | list | join(', ') }}"
+          - ""
+          - "⚠️  Note: GitLab requires high memory (16GB RAM recommended)"
+          - "⏱️  Estimated time: 8-12 minutes"
+          - "════════════════════════════════════════════════════════════════"
+
+- name: Install GitLab CE natively
+  hosts: gitlab_node
+  become: yes
+  roles:
+    - gitlab_ce
+    - sonarqube_integration
+    - argocd_integration
+
+- name: Install GitLab Runner via Helm
+  hosts: control_plane
+  become: yes
+  roles:
+    - gitlab_runner
+
+- name: 📊 GitLab Deployment Summary
+  hosts: gitlab_node
+  become: yes
+  gather_facts: no
+  tasks:
+    - name: Get GitLab status
+      command: gitlab-ctl status
+      register: gitlab_status
+      changed_when: false
+      failed_when: false
+
+    - name: Get GitLab version
+      command: gitlab-rake gitlab:env:info
+      register: gitlab_info
+      changed_when: false
+      failed_when: false
+
+    - name: Display completion summary
+      debug:
+        msg:
+          - ""
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  ✅ GITLAB CI/CD PLATFORM DEPLOYED SUCCESSFULLY               ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📋 GitLab Access Information:"
+          - "  🌐 URL: http://{{ ansible_host }}"
+          - "  👤 Username: root"
+          - "  🔑 Password: Ons*12345678"
+          - ""
+          - "📦 Components Installed:"
+          - "  ✓ GitLab CE (Community Edition)"
+          - "  ✓ GitLab Runner (Kubernetes executor)"
+          - "  ✓ SonarQube integration configured"
+          - "  ✓ ArgoCD integration configured"
+          - ""
+          - "🔧 GitLab Status:"
+          - "{{ gitlab_status.stdout_lines | default(['Status check skipped']) }}"
+          - ""
+          - "🚀 Next Steps:"
+          - "  1. Access GitLab: http://{{ ansible_host }}"
+          - "  2. Log in with root / Ons*12345678"
+          - "  3. Create your first project"
+          - "  4. Configure CI/CD pipelines"
+          - ""
+          - "📝 Integration Notes:"
+          - "  • SonarQube token configured for code quality checks"
+          - "  • ArgoCD deploy tokens ready for GitOps"
+          - "════════════════════════════════════════════════════════════════"

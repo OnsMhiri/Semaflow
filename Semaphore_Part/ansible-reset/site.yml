@@ -1,0 +1,99 @@
+---
+# Playbook - Reset: return ALL VMs to state zero (no K8s, no tools)
+
+- name: ⚠️  CLUSTER RESET WARNING
+  hosts: localhost
+  connection: local
+  gather_facts: no
+  become: no
+  tasks:
+    - name: Display reset warning
+      debug:
+        msg:
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  ⚠️  EMERGENCY CLUSTER RESET - DESTRUCTIVE OPERATION ⚠️       ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "🚨 DANGER: This playbook will DESTROY EVERYTHING!"
+          - ""
+          - "📝 This playbook will:"
+          - "  ⚠️  Delete all Kubernetes resources"
+          - "  ⚠️  Remove all container images"
+          - "  ⚠️  Wipe all Longhorn volumes and data"
+          - "  ⚠️  Remove GitLab and all repositories"
+          - "  ⚠️  Delete ArgoCD applications"
+          - "  ⚠️  Remove SonarQube and analysis history"
+          - "  ⚠️  Delete monitoring data and dashboards"
+          - "  ⚠️  Reset all network configurations"
+          - "  ⚠️  Uninstall containerd and Kubernetes packages"
+          - ""
+          - "🎯 Target nodes: ALL cluster nodes will be reset"
+          - ""
+          - "💾 BACKUP REMINDER:"
+          - "  • Export GitLab repositories"
+          - "  • Save Kubernetes manifests"
+          - "  • Backup etcd snapshots"
+          - "  • Export Grafana dashboards"
+          - "  • Save SonarQube projects"
+          - ""
+          - "⏱️  Estimated time: 10-15 minutes"
+          - ""
+          - "🔄 After reset, rebuild cluster by running templates 1-7 in order"
+          - "════════════════════════════════════════════════════════════════"
+
+    - name: Pause for confirmation (10 seconds to cancel)
+      pause:
+        seconds: 10
+        prompt: "⚠️  LAST CHANCE TO CANCEL! Press Ctrl+C to abort, or wait 10 seconds to proceed..."
+
+- name: Reset Kubernetes cluster on all nodes
+  hosts: k8s_cluster
+  become: yes
+  roles:
+    - k8s_reset
+
+- name: Remove GitLab CE from worker1
+  hosts: gitlab_node
+  become: yes
+  roles:
+    - gitlab_reset
+
+- name: Clean OS state on all VMs (packages, configs, data)
+  hosts: all
+  become: yes
+  roles:
+    - os_clean
+
+- name: 📊 Reset Complete Summary
+  hosts: localhost
+  connection: local
+  gather_facts: no
+  become: no
+  tasks:
+    - name: Display completion summary
+      debug:
+        msg:
+          - ""
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  ✅ CLUSTER RESET COMPLETED                                   ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📋 Reset Summary:"
+          - "  ✓ Kubernetes cluster completely removed"
+          - "  ✓ All containers and images deleted"
+          - "  ✓ GitLab and repositories removed"
+          - "  ✓ All persistent data wiped"
+          - "  ✓ Network configurations reset"
+          - "  ✓ All nodes returned to clean state"
+          - ""
+          - "🔄 To rebuild the cluster, run templates in this order:"
+          - "  1. Template 1 - Bootstrap"
+          - "  2. Template 2 - Kubernetes"
+          - "  3. Template 5 - Longhorn"
+          - "  4. Template 3 - GitLab"
+          - "  5. Template 4 - ArgoCD"
+          - "  6. Template 6 - SonarQube"
+          - "  7. Template 7 - Monitoring"
+          - ""
+          - "📝 Note: All IP addresses and SSH access remain intact"
+          - "════════════════════════════════════════════════════════════════"

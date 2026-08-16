@@ -1,0 +1,9 @@
+app_name: app
+app_repo_name: app
+app_namespace: test
+app_port: 8001
+app_target_port: 5000
+app_replicas: 1
+app_env_vars: {}
+owner: brahim
+enabled: true

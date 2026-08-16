@@ -1,0 +1,193 @@
+---
+- name: Extend LVM logical volume
+  command: lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv
+  ignore_errors: yes
+  register: lvextend_result
+
+- name: Resize filesystem
+  command: resize2fs /dev/mapper/ubuntu--vg-ubuntu--lv
+  when: lvextend_result.rc == 0
+  ignore_errors: yes
+
+- name: Install required packages
+  apt:
+    name:
+      - curl
+      - openssh-server
+      - ca-certificates
+      - tzdata
+      - perl
+    state: present
+    update_cache: yes
+
+- name: Check if GitLab CE is already installed
+  command: dpkg -l gitlab-ce
+  register: gitlab_installed
+  changed_when: false
+  ignore_errors: true
+
+- name: Download GitLab repository script
+  get_url:
+    url: https://packages.gitlab.com/install/repositories/gitlab/gitlab-ce/script.deb.sh
+    dest: /tmp/gitlab_script.deb.sh
+    mode: '0700'
+  when: gitlab_installed.rc != 0
+
+- name: Execute GitLab repository script
+  command: bash /tmp/gitlab_script.deb.sh
+  args:
+    creates: /etc/apt/sources.list.d/gitlab_gitlab-ce.list
+  when: gitlab_installed.rc != 0
+
+- name: Install GitLab CE
+  apt:
+    name: gitlab-ce
+    state: present
+  environment:
+    EXTERNAL_URL: "http://{{ ansible_host }}"
+  when: gitlab_installed.rc != 0
+
+- name: Verify GitLab services
+  command: gitlab-ctl status
+  changed_when: false
+
+# ---- Container Registry over HTTP ----
+
+- name: Set registry_external_url in gitlab.rb (HTTP)
+  lineinfile:
+    path: /etc/gitlab/gitlab.rb
+    regexp: "^#?registry_external_url"
+    line: "registry_external_url 'http://{{ ansible_host }}:{{ gitlab_registry_port }}'"
+    state: present
+  register: registry_url_set
+
+- name: Enable GitLab registry in gitlab.rb
+  lineinfile:
+    path: /etc/gitlab/gitlab.rb
+    regexp: "^#?gitlab_rails\\['registry_enabled'\\]"
+    line: "gitlab_rails['registry_enabled'] = true"
+    state: present
+  register: registry_enabled_set
+
+- name: Reconfigure GitLab to apply registry settings
+  command: gitlab-ctl reconfigure
+  when: registry_url_set.changed or registry_enabled_set.changed
+
+- name: Restart GitLab registry service
+  command: gitlab-ctl restart registry
+  when: registry_url_set.changed or registry_enabled_set.changed
+
+- name: Verify registry is listening on port {{ gitlab_registry_port }}
+  command: "ss -tlnp"
+  register: ss_out
+  changed_when: false
+
+- name: Confirm registry port is open
+  assert:
+    that: "gitlab_registry_port | string in ss_out.stdout"
+    fail_msg: "Registry port {{ gitlab_registry_port }} is NOT open — check gitlab.rb and gitlab-ctl status registry"
+    success_msg: "GitLab Container Registry is listening on port {{ gitlab_registry_port }} ✓"
+
+
+- name: Check if token already exists
+  stat:
+    path: /etc/gitlab/ansible_token.txt
+  register: token_file
+
+- name: Set GitLab root password
+  shell: |
+    gitlab-rails runner "
+    user = User.find_by_username('root')
+    user.password = '{{ gitlab_root_password }}'
+    user.password_confirmation = '{{ gitlab_root_password }}'
+    user.save!
+    "
+  when: not token_file.stat.exists
+
+- name: Create Personal Access Token
+  shell: |
+    gitlab-rails runner "
+    existing = PersonalAccessToken.find_by(name: '{{ gitlab_pat_name }}')
+    existing.destroy! if existing
+    token = User.find_by_username('root').personal_access_tokens.create!(
+      name: '{{ gitlab_pat_name }}',
+      scopes: ['{{ gitlab_pat_scopes }}'],
+      expires_at: 365.days.from_now
+    )
+    puts token.token
+    "
+  register: gitlab_token_output
+  when: not token_file.stat.exists
+
+- name: Save token to file
+  copy:
+    content: "{{ gitlab_token_output.stdout_lines[-1] }}"
+    dest: /etc/gitlab/ansible_token.txt
+    mode: '0600'
+  when: not token_file.stat.exists
+
+- name: Fetch token to controller
+  fetch:
+    src: /etc/gitlab/ansible_token.txt
+    dest: /tmp/gitlab_pat_token.txt
+    flat: yes
+
+- name: Read GitLab PAT on node
+  slurp:
+    src: /etc/gitlab/ansible_token.txt
+  register: gitlab_pat_slurp
+
+- name: Add PIPELINE_TOKEN to GitLab Global CI/CD Variables
+  uri:
+    url: "http://{{ ansible_host }}/api/v4/admin/ci/variables"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_pat_slurp['content'] | b64decode | trim }}"
+    body_format: form-urlencoded
+    body:
+      key: "PIPELINE_TOKEN"
+      value: "{{ gitlab_pat_slurp['content'] | b64decode | trim }}"
+      protected: "false"
+      masked: "true"
+    status_code: [201, 400]
+  ignore_errors: yes
+
+- name: Configure Containerd insecure registry for GitLab node
+  block:
+    - name: Set containerd config_path
+      replace:
+        path: /etc/containerd/config.toml
+        regexp: "config_path = ''"
+        replace: "config_path = '/etc/containerd/certs.d'"
+
+    - name: Create registry certs directory
+      file:
+        path: "/etc/containerd/certs.d/{{ ansible_host }}:{{ gitlab_registry_port }}"
+        state: directory
+        mode: '0755'
+
+    - name: Create registry hosts.toml
+      copy:
+        dest: "/etc/containerd/certs.d/{{ ansible_host }}:{{ gitlab_registry_port }}/hosts.toml"
+        content: |
+          server = "http://{{ ansible_host }}:{{ gitlab_registry_port }}"
+          
+          [host."http://{{ ansible_host }}:{{ gitlab_registry_port }}"]
+            capabilities = ["pull", "resolve"]
+            skip_verify = true
+
+    - name: Restart containerd
+      systemd:
+        name: containerd
+        state: restarted
+
+- name: Display GitLab access info
+  debug:
+    msg:
+      - "============================================"
+      - "GitLab CE is deployed!"
+      - "============================================"
+      - "URL:      http://{{ ansible_host }}"
+      - "Username: root"
+      - "Password: {{ gitlab_root_password }}"
+      - "============================================"

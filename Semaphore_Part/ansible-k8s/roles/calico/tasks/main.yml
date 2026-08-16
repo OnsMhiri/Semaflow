@@ -1,0 +1,20 @@
+---
+# Deploy Calico CNI network plugin
+
+- name: Apply Calico manifest
+  command: kubectl apply -f {{ calico_manifest_url }}
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: calico_apply
+  changed_when: "'unchanged' not in calico_apply.stdout"
+
+- name: Get node status
+  command: kubectl get nodes
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: get_nodes
+  changed_when: false
+
+- name: Display node status
+  debug:
+    var: get_nodes.stdout_lines

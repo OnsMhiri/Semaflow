@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ app_name }}
+  namespace: {{ app_namespace }}
+  labels:
+    app: {{ app_name }}
+spec:
+  replicas: {{ app_replicas | default(1) }}
+  selector:
+    matchLabels:
+      app: {{ app_name }}
+  template:
+    metadata:
+      labels:
+        app: {{ app_name }}
+    spec:
+      imagePullSecrets:
+        - name: gitlab-registry-secret
+      containers:
+        - name: {{ app_name }}
+          image: {{ registry_server }}/root/{{ app_repo_name }}:latest
+          ports:
+            - containerPort: {{ app_target_port | default(5000) }}
+{% if app_env_vars is defined and app_env_vars | length > 0 %}
+          env:
+{% for key, value in app_env_vars.items() %}
+            - name: {{ key }}
+              value: "{{ value }}"
+{% endfor %}
+{% endif %}

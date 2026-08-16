@@ -1,0 +1,227 @@
+---
+- name: Check if ArgoCD is already installed
+  command: helm status {{ argocd_helm_release_name }} --namespace {{ argocd_namespace }}
+  register: argocd_installed
+  changed_when: false
+  ignore_errors: true
+
+- name: Check if ArgoCD installation is healthy
+  shell: |
+    helm status {{ argocd_helm_release_name }} -n {{ argocd_namespace }} -o json | grep -q '"status":"deployed"'
+  register: argocd_healthy
+  changed_when: false
+  ignore_errors: true
+  when: argocd_installed.rc == 0
+
+- name: Set installation needed flag
+  set_fact:
+    needs_install: "{{ argocd_installed.rc != 0 or argocd_healthy.rc != 0 }}"
+
+- name: Add ArgoCD Helm repository
+  command: helm repo add {{ argocd_helm_repo_name }} {{ argocd_helm_repo_url }}
+  register: helm_repo_add
+  changed_when: "'has been added' in helm_repo_add.stdout"
+  failed_when: helm_repo_add.rc != 0 and 'already exists' not in helm_repo_add.stderr
+  when: needs_install
+
+- name: Update Helm repositories
+  command: helm repo update
+  when: needs_install
+
+- name: Create argocd namespace
+  command: kubectl create namespace {{ argocd_namespace }}
+  register: ns_create
+  changed_when: ns_create.rc == 0
+  failed_when: ns_create.rc != 0 and 'already exists' not in ns_create.stderr
+  when: needs_install
+
+- name: Copy ArgoCD Helm values file
+  template:
+    src: argocd-values.yaml.j2
+    dest: /tmp/argocd-values.yaml
+    mode: "0644"
+  when: needs_install
+
+- name: Install or upgrade ArgoCD via Helm
+  command: >
+    helm upgrade --install {{ argocd_helm_release_name }}
+    {{ argocd_helm_chart }}
+    -f /tmp/argocd-values.yaml
+    --namespace {{ argocd_namespace }}
+    --create-namespace
+    --timeout 10m
+    --wait
+  register: helm_install
+  changed_when: "'STATUS: deployed' in helm_install.stdout"
+  when: needs_install
+  async: 900
+  poll: 10
+
+- name: Wait for ArgoCD server pod to be running
+  command: >
+    kubectl get pods -n {{ argocd_namespace }}
+    -l app.kubernetes.io/name=argocd-server
+    -o jsonpath='{.items[0].status.phase}'
+  register: argocd_pod_status
+  retries: 30
+  delay: 10
+  until: argocd_pod_status.stdout == "Running"
+  changed_when: false
+  ignore_errors: yes  
+  when: argocd_installed.rc != 0
+
+- name: Patch argocd-server service to NodePort
+  command: >
+    kubectl patch svc argocd-server -n {{ argocd_namespace }}
+    -p '{"spec": {"type": "NodePort", "ports": [{"port": 443, "nodePort": {{ argocd_nodeport }}, "name": "https"}]}}'
+  register: patch_svc
+  changed_when: "'patched' in patch_svc.stdout"
+
+- name: Get ArgoCD initial admin password
+  shell: >
+    kubectl -n {{ argocd_namespace }} get secret argocd-initial-admin-secret
+    -o jsonpath="{.data.password}" | base64 -d | tr -d '\r\n'
+  register: argocd_admin_password
+  changed_when: false
+
+- name: Verify ArgoCD admin credentials
+  shell: >
+    argocd --insecure --grpc-web login {{ argocd_server_ip }}:{{ argocd_nodeport }}
+    --username admin
+    --password "{{ argocd_admin_password.stdout }}"
+  register: argocd_login_test
+  changed_when: false
+  failed_when: false
+
+- name: Sync ArgoCD admin password if secret is out of sync
+  block:
+    - name: Remove stale admin password hash from argocd-secret
+      shell: >
+        kubectl -n {{ argocd_namespace }} patch secret argocd-secret
+        --type='json' -p='[{"op": "remove", "path": "/data/admin.password"}]'
+      ignore_errors: true
+
+    - name: Delete stale argocd-initial-admin-secret
+      command: kubectl -n {{ argocd_namespace }} delete secret argocd-initial-admin-secret --ignore-not-found
+
+    - name: Restart ArgoCD server deployment to regenerate admin secret
+      command: kubectl -n {{ argocd_namespace }} rollout restart deployment/argocd-server
+
+    - name: Wait for ArgoCD server deployment rollout
+      command: kubectl -n {{ argocd_namespace }} rollout status deployment/argocd-server --timeout=120s
+
+    - name: Re-fetch newly generated ArgoCD initial admin password
+      shell: >
+        kubectl -n {{ argocd_namespace }} get secret argocd-initial-admin-secret
+        -o jsonpath="{.data.password}" | base64 -d | tr -d '\r\n'
+      register: argocd_admin_password_refetched
+      changed_when: false
+
+    - name: Update password fact with newly generated password
+      set_fact:
+        argocd_admin_password: "{{ argocd_admin_password_refetched }}"
+  when: argocd_login_test.rc != 0
+
+- name: Get all ArgoCD pods
+  command: kubectl -n {{ argocd_namespace }} get pod -o wide
+  register: argocd_pods
+  changed_when: false
+
+- name: Display ArgoCD access info
+  debug:
+    msg:
+      - "============================================"
+      - "ArgoCD is deployed!"
+      - "============================================"
+      - "URL:      https://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ argocd_nodeport }}"
+      - "Username: admin"
+      - "Password: {{ argocd_admin_password.stdout }}"
+      - "============================================"
+
+- name: Display ArgoCD pods
+  debug:
+    var: argocd_pods.stdout_lines
+
+# ── Deploy Application (GitOps) ──────────────────────────────────────────────
+
+- name: Setup K8s manifests in GitLab and register with ArgoCD
+  include_tasks: setup_k8s_manifests.yml
+  when: app_name is defined and app_name != "my-app"
+
+- name: Create target application namespace in Kubernetes
+  command: kubectl create namespace {{ app_namespace }}
+  register: app_ns_create
+  changed_when: app_ns_create.rc == 0
+  failed_when: app_ns_create.rc != 0 and 'already exists' not in app_ns_create.stderr
+  when: app_name is defined and app_name != "my-app"
+
+- name: Create gitlab-registry-secret in target application namespace
+  shell: >
+    kubectl create secret docker-registry gitlab-registry-secret
+    --docker-server={{ registry_server }}
+    --docker-username={{ gitlab_username }}
+    --docker-password={{ active_gitlab_token | default(gitlab_token) }}
+    -n {{ app_namespace }}
+    --dry-run=client -o yaml | kubectl apply -f -
+  when: app_name is defined and app_name != "my-app"
+
+- name: Create ArgoCD Application manifest
+  template:
+    src: argocd-app.yaml.j2
+    dest: /tmp/argocd-app-{{ app_name }}.yaml
+    mode: "0644"
+  when: app_name is defined and app_name != "my-app"
+
+- name: Apply ArgoCD Application
+  command: kubectl apply -f /tmp/argocd-app-{{ app_name }}.yaml
+  register: argocd_app_apply
+  changed_when: "'created' in argocd_app_apply.stdout or 'configured' in argocd_app_apply.stdout"
+  when: app_name is defined and app_name != "my-app"
+
+- name: Force ArgoCD hard refresh on Application
+  command: kubectl annotate app {{ app_name }} -n {{ argocd_namespace }} argocd.argoproj.io/refresh=hard --overwrite
+  when: app_name is defined and app_name != "my-app"
+  ignore_errors: true
+
+- name: Sync ArgoCD Application via CLI
+  shell: >
+    argocd --insecure --grpc-web login {{ argocd_server_ip }}:{{ argocd_nodeport }}
+    --username admin
+    --password "{{ argocd_admin_password.stdout }}" &&
+    argocd --insecure --grpc-web app sync {{ app_name }}
+  when: app_name is defined and app_name != "my-app"
+  ignore_errors: true
+
+- name: Get deployed application service nodePort
+  shell: >
+    kubectl get svc {{ app_name }} -n {{ app_namespace }} -o jsonpath='{.spec.ports[0].nodePort}'
+  register: deployed_app_nodeport
+  changed_when: false
+  failed_when: false
+  when: app_name is defined and app_name != "my-app"
+
+- name: Get deployed application pod status
+  command: kubectl get pods -n {{ app_namespace }} -l app={{ app_name }} -o wide
+  register: deployed_app_pods
+  changed_when: false
+  failed_when: false
+  when: app_name is defined and app_name != "my-app"
+
+- name: Display application deployment info
+  debug:
+    msg:
+      - "============================================"
+      - "Application '{{ app_name }}' deployed!"
+      - "Namespace: {{ app_namespace }}"
+      - "App Web Access: http://{{ hostvars[groups['workers'][0]]['ansible_host'] }}:{{ deployed_app_nodeport.stdout | default('NodePort') }}"
+      - "ArgoCD UI: http://{{ hostvars[groups['workers'][1]]['ansible_host'] }}:{{ argocd_nodeport }}"
+      - "ArgoCD Username: admin"
+      - "ArgoCD Password: {{ argocd_admin_password.stdout }}"
+      - "GitOps Repository: http://{{ gitlab_ip }}/root/{{ k8s_manifests_repo_name }}.git"
+      - "============================================"
+  when: app_name is defined and app_name != "my-app"
+
+- name: Display deployed application pods in {{ app_namespace }}
+  debug:
+    var: deployed_app_pods.stdout_lines
+  when: app_name is defined and app_name != "my-app" and deployed_app_pods.stdout_lines is defined

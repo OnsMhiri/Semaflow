@@ -1,0 +1,54 @@
+---
+# Deploy metrics-server on the control-plane via Helm
+
+- name: Add metrics-server Helm repo
+  command: helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: helm_repo_add
+  changed_when: "'already exists' not in helm_repo_add.stdout"
+
+- name: Update Helm repos
+  command: helm repo update
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  changed_when: false
+
+- name: Install / upgrade metrics-server
+  command: >
+    helm upgrade --install metrics-server metrics-server/metrics-server
+    --namespace kube-system
+    --version {{ metrics_server_chart_version }}
+    --set args[0]=--kubelet-insecure-tls
+    --set args[1]=--kubelet-preferred-address-types=InternalIP
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: metrics_install
+  changed_when: "'Release \"metrics-server\" has been upgraded' in metrics_install.stdout or
+                 'Release \"metrics-server\" has been installed' in metrics_install.stdout"
+
+- name: Wait for metrics-server deployment to be available
+  command: >
+    kubectl rollout status deployment/metrics-server
+    --namespace kube-system
+    --timeout=120s
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: rollout_status
+  changed_when: false
+  retries: 3
+  delay: 15
+
+- name: Verify metrics-server responds (kubectl top nodes)
+  command: kubectl top nodes
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: top_nodes
+  changed_when: false
+  retries: 5
+  delay: 20
+  until: top_nodes.rc == 0
+
+- name: Display node resource usage
+  debug:
+    var: top_nodes.stdout_lines

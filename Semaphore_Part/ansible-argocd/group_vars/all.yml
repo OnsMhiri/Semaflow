@@ -1,0 +1,32 @@
+---
+# ArgoCD deployment variables
+
+argocd_namespace: "argocd"
+argocd_nodeport: 31253
+
+# Helm
+argocd_helm_repo_name: "argo"
+argocd_helm_repo_url: "https://argoproj.github.io/argo-helm"
+argocd_helm_release_name: "argocd"
+argocd_helm_chart: "argo/argo-cd"
+# ArgoCD server — derived from inventory (worker2 hosts ArgoCD)
+argocd_server_ip: "{{ hostvars['worker2']['ansible_host'] }}"
+
+# GitLab — derived from inventory (worker1 hosts GitLab)
+gitlab_ip: "{{ hostvars['worker1']['ansible_host'] }}"
+gitlab_username: "root"
+gitlab_token: "{{ lookup('env', 'GITLAB_TOKEN') | default('your-actual-token-here', true) }}"
+
+# Container registry — same host as GitLab, port 5050
+gitlab_registry_port: 5050
+registry_server: "{{ hostvars['worker1']['ansible_host'] }}:{{ gitlab_registry_port }}"
+gitlab_registry_token: "{{ lookup('env', 'GITLAB_REGISTRY_TOKEN') | default('your-actual-token-here', true) }}"
+
+# ArgoCD Application — override these per project
+app_name: "{{ lookup('env', 'APP_NAME') | default('my-app', true) }}"
+app_repo_name: "{{ lookup('env', 'APP_REPO_NAME') | default('my-app', true) }}"
+app_namespace: "{{ lookup('env', 'APP_NAMESPACE') | default('default', true) }}"
+app_port: "{{ lookup('env', 'APP_PORT') | default(8000, true) }}"
+
+# dedicated GitOps repo for all k8s manifests
+k8s_manifests_repo_name: "{{ lookup('env', 'K8S_MANIFESTS_REPO') | default('k8s-manifests', true) }}"

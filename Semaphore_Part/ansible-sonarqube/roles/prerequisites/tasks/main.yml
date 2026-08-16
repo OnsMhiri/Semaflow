@@ -1,0 +1,40 @@
+---
+# Configure selected node for SonarQube (Elasticsearch requires high vm.max_map_count)
+
+- name: Get SonarQube target node from inventory
+  set_fact:
+    sonarqube_target: "{{ groups['sonarqube_node'][0] }}"
+    sonarqube_target_ip: "{{ hostvars[groups['sonarqube_node'][0]].ansible_host }}"
+  when: groups['sonarqube_node'] is defined and groups['sonarqube_node'] | length > 0
+
+- name: Set vm.max_map_count for Elasticsearch (immediate)
+  command: sysctl -w vm.max_map_count=262144
+
+- name: Persist vm.max_map_count across reboots
+  copy:
+    dest: /etc/sysctl.d/99-sonarqube.conf
+    content: "vm.max_map_count=262144\n"
+    mode: "0644"
+
+- name: Get all Kubernetes nodes with their IPs
+  shell: |
+    kubectl get nodes -o json | \
+    python3 -c "import sys, json; nodes = json.load(sys.stdin)['items']; \
+    [print(n['metadata']['name']) for n in nodes \
+    if any(addr['address'] == '{{ sonarqube_target_ip }}' for addr in n['status']['addresses'] if addr['type'] == 'InternalIP')]"
+  register: k8s_node_name
+  delegate_to: "{{ groups['control_plane'][0] }}"
+  when: sonarqube_target is defined
+  changed_when: false
+  failed_when: k8s_node_name.stdout == ""
+
+- name: Set actual node name fact
+  set_fact:
+    actual_node_name: "{{ k8s_node_name.stdout | trim }}"
+  when: k8s_node_name is defined and k8s_node_name.stdout != ""
+
+- name: Label target node for SonarQube scheduling
+  command: kubectl label node {{ actual_node_name }} sonarqube=true --overwrite
+  delegate_to: "{{ groups['control_plane'][0] }}"
+  when: actual_node_name is defined
+  changed_when: true

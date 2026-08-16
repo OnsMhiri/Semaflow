@@ -1,0 +1,86 @@
+---
+# Initialize the Kubernetes control-plane
+
+- name: Check if cluster is already initialized
+  stat:
+    path: /etc/kubernetes/admin.conf
+  register: kubeadm_admin_conf
+
+- name: Initialize control-plane with kubeadm
+  command: >
+    kubeadm init
+    --apiserver-advertise-address={{ ansible_host }}
+    --apiserver-cert-extra-sans={{ ansible_hostname }},{{ ansible_host }}
+    --pod-network-cidr={{ pod_network_cidr }}
+    --node-name {{ ansible_hostname }}
+  when: not kubeadm_admin_conf.stat.exists
+  register: kubeadm_init_result
+
+- name: Get all users with home directories
+  shell: "getent passwd | awk -F: '$6 ~ \"^/home\" {print $1}'"
+  register: home_users
+  changed_when: false
+
+- name: Create .kube directory for root
+  file:
+    path: /root/.kube
+    state: directory
+    mode: "0755"
+
+- name: Copy admin.conf to root .kube
+  copy:
+    src: /etc/kubernetes/admin.conf
+    dest: /root/.kube/config
+    remote_src: yes
+    mode: "0600"
+
+- name: Create .kube directory for all home users
+  file:
+    path: "/home/{{ item }}/.kube"
+    state: directory
+    mode: "0755"
+    owner: "{{ item }}"
+    group: "{{ item }}"
+  loop: "{{ home_users.stdout_lines }}"
+  ignore_errors: yes
+
+- name: Copy admin.conf to all home users
+  copy:
+    src: /etc/kubernetes/admin.conf
+    dest: "/home/{{ item }}/.kube/config"
+    remote_src: yes
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0600"
+  loop: "{{ home_users.stdout_lines }}"
+  ignore_errors: yes
+
+- name: Add kubectl completion to bash profile (uses ~/.kube/config by default)
+  blockinfile:
+    path: /etc/bash.bashrc
+    block: |
+      # Kubernetes configuration
+      # kubectl completion
+      if command -v kubectl >/dev/null 2>&1; then
+        source <(kubectl completion bash)
+        alias k=kubectl
+        complete -F __start_kubectl k
+      fi
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - Kubernetes"
+
+- name: Generate kubeadm join command
+  command: kubeadm token create --print-join-command
+  register: kubeadm_join_command
+  changed_when: false
+
+- name: Save join command on control-plane
+  copy:
+    content: "{{ kubeadm_join_command.stdout }}\n"
+    dest: /tmp/kubeadm_join_command.sh
+    mode: "0700"
+
+- name: Fetch join command to Ansible controller
+  fetch:
+    src: /tmp/kubeadm_join_command.sh
+    dest: "{{ join_command_local_path }}"
+    flat: yes

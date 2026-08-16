@@ -1,0 +1,172 @@
+---
+# Tasks for automating ArgoCD token creation and GitLab integration
+
+- name: Check if ArgoCD URL is defined and valid
+  assert:
+    that:
+      - argocd_url is defined
+      - argocd_admin_password is defined
+    msg: "Please define argocd_url and argocd_admin_password."
+  ignore_errors: yes
+
+- name: Get ArgoCD session JWT
+  uri:
+    url: "{{ argocd_url }}/api/v1/session"
+    method: POST
+    body_format: json
+    body:
+      username: "admin"
+      password: "{{ argocd_admin_password }}"
+    validate_certs: no
+    status_code: 200
+  register: argocd_session
+  delegate_to: localhost
+  ignore_errors: yes
+
+- name: Generate persistent ArgoCD token for CI user
+  uri:
+    url: "{{ argocd_url }}/api/v1/account/{{ argocd_ci_user | default('admin') }}/token"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ argocd_session.json.token }}"
+    body_format: json
+    body: "{}"
+    validate_certs: no
+    status_code: 200
+  register: argocd_token_response
+  delegate_to: localhost
+  ignore_errors: yes
+  when: 
+    - argocd_session is defined
+    - argocd_session.json is defined
+    - "'token' in argocd_session.json"
+
+- name: Set ArgoCD token fact
+  set_fact:
+    generated_argocd_token: "{{ argocd_token_response.json.token }}"
+  when: 
+    - argocd_token_response is defined
+    - argocd_token_response.json is defined
+    - "'token' in argocd_token_response.json"
+
+- name: Read GitLab Personal Access Token from controller
+  slurp:
+    src: /tmp/gitlab_pat_token.txt
+  register: gitlab_pat_slurp
+  delegate_to: localhost
+  ignore_errors: yes
+
+- name: Decode GitLab Token
+  set_fact:
+    gitlab_pat: "{{ gitlab_pat_slurp['content'] | b64decode | trim }}"
+  when: gitlab_pat_slurp is success
+
+- name: Add ARGOCD_AUTH_TOKEN to GitLab Global CI/CD Variables
+  uri:
+    url: "http://{{ ansible_host }}/api/v4/admin/ci/variables"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_pat }}"
+    body_format: form-urlencoded
+    body:
+      key: "ARGOCD_AUTH_TOKEN"
+      value: "{{ generated_argocd_token }}"
+      protected: "false"
+      masked: "true"
+    status_code: [201, 400]
+  when: 
+    - generated_argocd_token is defined
+    - gitlab_pat is defined
+  ignore_errors: yes
+
+- name: Add ARGOCD_SERVER to GitLab Global CI/CD Variables
+  uri:
+    url: "http://{{ ansible_host }}/api/v4/admin/ci/variables"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_pat }}"
+    body_format: form-urlencoded
+    body:
+      key: "ARGOCD_SERVER"
+      # The ArgoCD CLI typically expects just the host:port without https://
+      value: "{{ argocd_url | regex_replace('^https?://', '') }}"
+      protected: "false"
+      masked: "false"
+    status_code: [201, 400]
+  when: gitlab_pat is defined
+  ignore_errors: yes
+
+# GitLab Repository Integration with ArgoCD
+- name: Create myapp namespace for application deployment
+  command: kubectl create namespace myapp
+  register: myapp_ns_create
+  changed_when: myapp_ns_create.rc == 0
+  failed_when: myapp_ns_create.rc != 0 and 'already exists' not in myapp_ns_create.stderr
+  when: gitlab_pat is defined
+
+- name: Create ImagePullSecret gitlab-registry-secret for myapp namespace
+  command: >
+    kubectl create secret docker-registry gitlab-registry-secret
+    --docker-server={{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}:{{ gitlab_registry_port }}
+    --docker-username=root
+    --docker-password={{ gitlab_pat }}
+    -n myapp
+  register: registry_secret
+  changed_when: registry_secret.rc == 0
+  failed_when: registry_secret.rc != 0 and 'already exists' not in registry_secret.stderr
+  when: gitlab_pat is defined
+
+- name: Patch default ServiceAccount with ImagePullSecret in myapp namespace
+  command: >
+    kubectl patch serviceaccount default
+    -p '{"imagePullSecrets": [{"name": "gitlab-registry-secret"}]}'
+    -n myapp
+  when: gitlab_pat is defined
+
+- name: Create gitlab-repo secret for ArgoCD authentication
+  command: >
+    kubectl create secret generic gitlab-repo
+    -n argocd
+    --from-literal=url=http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}/root/myapp.git
+    --from-literal=username=root
+    --from-literal=password={{ gitlab_pat }}
+  register: argocd_repo_secret
+  changed_when: argocd_repo_secret.rc == 0
+  failed_when: argocd_repo_secret.rc != 0 and 'already exists' not in argocd_repo_secret.stderr
+  when: gitlab_pat is defined
+
+- name: Label gitlab-repo secret for ArgoCD
+  command: >
+    kubectl label secret gitlab-repo
+    argocd.argoproj.io/secret-type=repository
+    -n argocd
+    --overwrite
+  when: gitlab_pat is defined
+
+- name: Create ArgoCD Application manifest for myapp
+  copy:
+    dest: /tmp/myapp-argocd-app.yaml
+    content: |
+      apiVersion: argoproj.io/v1alpha1
+      kind: Application
+      metadata:
+        name: myapp
+        namespace: argocd
+      spec:
+        project: default
+        source:
+          repoURL: http://{{ hostvars[groups['gitlab_node'][0]]['ansible_host'] }}/root/myapp.git
+          targetRevision: HEAD
+          path: k8s
+        destination:
+          server: https://kubernetes.default.svc
+          namespace: myapp
+        syncPolicy:
+          automated:
+            prune: true
+            selfHeal: true
+  when: gitlab_pat is defined
+
+- name: Apply ArgoCD Application for myapp
+  command: kubectl apply -f /tmp/myapp-argocd-app.yaml
+  when: gitlab_pat is defined

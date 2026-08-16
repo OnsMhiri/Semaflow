@@ -1,0 +1,11 @@
+---
+- name: Reload systemd
+  systemd:
+    daemon_reload: yes
+  listen: "Reload systemd"
+
+- name: Restart containerd
+  systemd:
+    name: containerd
+    state: restarted
+  listen: "Restart containerd"

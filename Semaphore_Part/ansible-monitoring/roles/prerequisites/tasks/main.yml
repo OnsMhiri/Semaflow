@@ -1,0 +1,34 @@
+---
+# Label selected node for monitoring (from inventory)
+
+- name: Get monitoring target node from inventory
+  set_fact:
+    monitoring_inventory_host: "{{ groups['monitoring_node'][0] }}"
+    monitoring_target_ip: "{{ hostvars[groups['monitoring_node'][0]].ansible_host }}"
+  when: groups['monitoring_node'] is defined and groups['monitoring_node'] | length > 0
+
+- name: Get actual Kubernetes node name for monitoring host
+  shell: |
+    kubectl get nodes -o json | \
+    python3 -c "import sys, json; nodes = json.load(sys.stdin)['items']; \
+    [print(n['metadata']['name']) for n in nodes \
+    if any(addr['address'] == '{{ monitoring_target_ip }}' for addr in n['status']['addresses'] if addr['type'] == 'InternalIP')]"
+  register: monitoring_k8s_node_result
+  when: monitoring_inventory_host is defined
+  changed_when: false
+  failed_when: monitoring_k8s_node_result.stdout == ""
+
+- name: Set monitoring node name fact
+  set_fact:
+    monitoring_k8s_node: "{{ monitoring_k8s_node_result.stdout | trim }}"
+  when: monitoring_k8s_node_result is defined and monitoring_k8s_node_result.stdout != ""
+
+- name: Display selected monitoring node
+  debug:
+    msg: "Selected monitoring node: {{ monitoring_k8s_node }}"
+  when: monitoring_k8s_node is defined
+
+- name: Label target node for monitoring
+  command: kubectl label node {{ monitoring_k8s_node }} monitoring=true --overwrite
+  when: monitoring_k8s_node is defined
+  changed_when: true

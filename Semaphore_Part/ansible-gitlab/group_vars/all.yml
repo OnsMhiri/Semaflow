@@ -1,0 +1,30 @@
+---
+# GitLab deployment variables
+
+# GitLab CE
+gitlab_root_password: "{{ lookup('env', 'GITLAB_ROOT_PASSWORD') | default('ChangeMe!SecureP4ss', true) }}"
+gitlab_pat_name: "pipeline-token"
+gitlab_pat_scopes: "api"
+
+# GitLab Container Registry
+gitlab_registry_port: 5050
+
+
+# GitLab Runner (Helm)
+gitlab_runner_namespace: "gitlab-runner"
+gitlab_runner_description: "k8s-runner"
+gitlab_runner_tags: "k8s,deploy"
+gitlab_runner_helm_repo_name: "gitlab"
+gitlab_runner_helm_repo_url: "https://charts.gitlab.io"
+
+# SonarQube Integration
+# TODO: Update these with your real SonarQube URL and admin credentials
+sonarqube_url: "http://<YOUR_SONAR_IP>:9000"
+sonarqube_admin_user: "admin"
+sonarqube_admin_password: "your_password"
+
+# ArgoCD Integration
+# TODO: Update these with your real ArgoCD URL and credentials
+argocd_url: "https://<YOUR_ARGOCD_IP>"
+argocd_admin_password: "your_argocd_password"
+argocd_ci_user: "admin"

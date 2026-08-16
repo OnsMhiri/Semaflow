@@ -1,0 +1,95 @@
+---
+# Playbook - SonarQube deployment on Kubernetes
+
+- name: 📋 SonarQube Deployment Information
+  hosts: localhost
+  connection: local
+  gather_facts: no
+  become: no
+  tasks:
+    - name: Display deployment information
+      debug:
+        msg:
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  PHASE 6: SONARQUBE CODE QUALITY PLATFORM                     ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📝 This playbook will:"
+          - "  ✓ Configure system parameters for SonarQube (sysctl)"
+          - "  ✓ Deploy PostgreSQL database for SonarQube"
+          - "  ✓ Deploy SonarQube via Helm on Worker 2"
+          - "  ✓ Configure persistent storage using Longhorn"
+          - "  ✓ Expose SonarQube UI via NodePort"
+          - ""
+          - "🎯 Target node: Worker 2"
+          - ""
+          - "⏱️  Estimated time: 5-8 minutes"
+          - "════════════════════════════════════════════════════════════════"
+
+- name: Prepare worker2 for SonarQube (sysctl config)
+  hosts: sonarqube_node
+  become: yes
+  roles:
+    - prerequisites
+
+- name: Deploy SonarQube via Helm on the control-plane
+  hosts: control_plane
+  become: yes
+  roles:
+    - deploy
+
+- name: 📊 SonarQube Deployment Summary
+  hosts: control_plane
+  become: yes
+  gather_facts: no
+  tasks:
+    - name: Get SonarQube service details
+      command: kubectl get svc -n sonarqube
+      register: sonarqube_service
+      changed_when: false
+      failed_when: false
+
+    - name: Get SonarQube pods status
+      command: kubectl get pods -n sonarqube
+      register: sonarqube_pods
+      changed_when: false
+      failed_when: false
+
+    - name: Display completion summary
+      debug:
+        msg:
+          - ""
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  ✅ SONARQUBE CODE QUALITY PLATFORM DEPLOYED SUCCESSFULLY     ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📋 SonarQube Access Information:"
+          - "  🌐 URL: http://{{ ansible_host }}:30090"
+          - "  👤 Default Username: admin"
+          - "  🔑 Default Password: admin"
+          - "  ⚠️  You will be prompted to change password on first login"
+          - ""
+          - "📦 SonarQube Service:"
+          - "{{ sonarqube_service.stdout_lines | default(['Service info unavailable']) }}"
+          - ""
+          - "🔧 SonarQube Pods Status:"
+          - "{{ sonarqube_pods.stdout_lines | default(['Pod status unavailable']) }}"
+          - ""
+          - "✅ Features Available:"
+          - "  • Code quality analysis"
+          - "  • Security vulnerability detection"
+          - "  • Technical debt tracking"
+          - "  • Code coverage reports"
+          - "  • GitLab CI/CD integration ready"
+          - ""
+          - "🚀 Next Steps:"
+          - "  1. Access SonarQube: http://{{ ansible_host }}:30090"
+          - "  2. Log in with admin / admin and change password"
+          - "  3. Generate authentication token for GitLab integration"
+          - "  4. Add SONAR_TOKEN and SONAR_HOST_URL to GitLab CI/CD variables"
+          - ""
+          - "📝 GitLab Integration:"
+          - "  • My Account → Security → Generate Token"
+          - "  • Add to GitLab: Settings → CI/CD → Variables"
+          - "  • Use in .gitlab-ci.yml for automated scans"
+          - "════════════════════════════════════════════════════════════════"

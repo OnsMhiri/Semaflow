@@ -1,0 +1,23 @@
+---
+# Join worker nodes to the cluster
+
+- name: Check if node already joined the cluster
+  stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: kubelet_conf
+
+- name: Copy kubeadm join command to worker
+  copy:
+    src: "{{ join_command_local_path }}"
+    dest: /tmp/kubeadm_join_command.sh
+    mode: "0700"
+  when: not kubelet_conf.stat.exists
+
+- name: Clean up any previous failed join attempt on worker
+  command: kubeadm reset -f
+  when: not kubelet_conf.stat.exists
+  ignore_errors: yes
+
+- name: Execute kubeadm join
+  command: sh /tmp/kubeadm_join_command.sh
+  when: not kubelet_conf.stat.exists

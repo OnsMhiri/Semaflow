@@ -1,0 +1,104 @@
+---
+# Playbook - Kubernetes cluster deployment (kubeadm + containerd + Calico)
+
+- name: 📋 Kubernetes Deployment Information
+  hosts: localhost
+  connection: local
+  gather_facts: no
+  become: no
+  tasks:
+    - name: Display deployment information
+      debug:
+        msg:
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  PHASE 2: KUBERNETES CLUSTER PROVISIONING                     ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📝 This playbook will:"
+          - "  ✓ Install and configure containerd runtime"
+          - "  ✓ Install kubelet, kubeadm, kubectl"
+          - "  ✓ Initialize control plane with kubeadm"
+          - "  ✓ Deploy Calico CNI for pod networking"
+          - "  ✓ Install Helm package manager"
+          - "  ✓ Join worker nodes to the cluster"
+          - "  ✓ Deploy metrics-server for resource monitoring"
+          - ""
+          - "🎯 Target nodes:"
+          - "  • Control Plane: {{ groups['control_plane'] | map('extract', hostvars, 'ansible_host') | list | join(', ') }}"
+          - "  • Workers: {{ groups['workers'] | map('extract', hostvars, 'ansible_host') | list | join(', ') }}"
+          - ""
+          - "⏱️  Estimated time: 10-15 minutes"
+          - "════════════════════════════════════════════════════════════════"
+
+- name: Prepare all nodes (system prerequisites + containerd + kube packages)
+  hosts: k8s_cluster
+  become: yes
+  roles:
+    - common
+    - containerd
+    - kube_packages
+
+- name: Initialize control-plane and install Calico and Helm
+  hosts: control_plane
+  become: yes
+  roles:
+    - control_plane
+    - calico
+    - helm
+
+- name: Join workers to the cluster
+  hosts: workers
+  become: yes
+  roles:
+    - workers
+
+- name: Deploy metrics-server on control-plane
+  hosts: control_plane
+  become: yes
+  roles:
+    - metrics_server
+
+- name: 📊 Kubernetes Deployment Summary
+  hosts: control_plane
+  become: yes
+  gather_facts: no
+  tasks:
+    - name: Get cluster nodes status
+      command: kubectl get nodes -o wide
+      register: nodes_status
+      changed_when: false
+
+    - name: Get cluster info
+      command: kubectl cluster-info
+      register: cluster_info
+      changed_when: false
+      failed_when: false
+
+    - name: Display completion summary
+      debug:
+        msg:
+          - ""
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  ✅ KUBERNETES CLUSTER DEPLOYED SUCCESSFULLY                  ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📋 Cluster Status:"
+          - "{{ nodes_status.stdout_lines }}"
+          - ""
+          - "🔧 Cluster Information:"
+          - "{{ cluster_info.stdout_lines }}"
+          - ""
+          - "✅ Components Installed:"
+          - "  • Containerd runtime"
+          - "  • Kubernetes v1.28+"
+          - "  • Calico CNI"
+          - "  • Helm 3"
+          - "  • Metrics Server"
+          - ""
+          - "🚀 Next Steps:"
+          - "  • Run Template 5 - Longhorn (Distributed Storage)"
+          - "  • Run Template 3 - GitLab (CI/CD Platform)"
+          - "  • Run Template 4 - ArgoCD (GitOps)"
+          - ""
+          - "📝 Verify cluster: ssh root@{{ ansible_host }} 'kubectl get nodes'"
+          - "════════════════════════════════════════════════════════════════"

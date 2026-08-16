@@ -1,0 +1,94 @@
+---
+# Playbook - ArgoCD deployment on Kubernetes
+
+- name: 📋 ArgoCD Deployment Information
+  hosts: localhost
+  connection: local
+  gather_facts: no
+  become: no
+  tasks:
+    - name: Display deployment information
+      debug:
+        msg:
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  PHASE 4: ARGOCD GITOPS DEPLOYMENT                            ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📝 This playbook will:"
+          - "  ✓ Label Worker 2 with role=argocd for node affinity"
+          - "  ✓ Deploy ArgoCD via Helm"
+          - "  ✓ Configure ArgoCD server with NodePort access"
+          - "  ✓ Retrieve initial admin password"
+          - "  ✓ Set up GitLab integration"
+          - ""
+          - "🎯 Target node: Worker 2 (ArgoCD workloads)"
+          - ""
+          - "⏱️  Estimated time: 3-5 minutes"
+          - "════════════════════════════════════════════════════════════════"
+
+- name: Prepare control-plane (label worker2 for ArgoCD)
+  hosts: control_plane
+  become: yes
+  roles:
+    - prerequisites
+
+- name: Deploy ArgoCD via Helm on the control-plane
+  hosts: control_plane
+  become: yes
+  roles:
+    - deploy
+
+- name: 📊 ArgoCD Deployment Summary
+  hosts: control_plane
+  become: yes
+  gather_facts: no
+  tasks:
+    - name: Get ArgoCD admin password
+      shell: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
+      register: argocd_password
+      changed_when: false
+      failed_when: false
+
+    - name: Get ArgoCD service details
+      command: kubectl get svc -n argocd argocd-server
+      register: argocd_service
+      changed_when: false
+      failed_when: false
+
+    - name: Get ArgoCD pods status
+      command: kubectl get pods -n argocd
+      register: argocd_pods
+      changed_when: false
+      failed_when: false
+
+    - name: Display completion summary
+      debug:
+        msg:
+          - ""
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  ✅ ARGOCD GITOPS DEPLOYED SUCCESSFULLY                       ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📋 ArgoCD Access Information:"
+          - "  🌐 URL: https://{{ ansible_host }}:30443"
+          - "  👤 Username: admin"
+          - "  🔑 Password: {{ argocd_password.stdout | default('Check manually: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath=\"{.data.password}\" | base64 -d') }}"
+          - ""
+          - "📦 ArgoCD Service:"
+          - "{{ argocd_service.stdout_lines | default(['Service info unavailable']) }}"
+          - ""
+          - "🔧 ArgoCD Pods Status:"
+          - "{{ argocd_pods.stdout_lines | default(['Pod status unavailable']) }}"
+          - ""
+          - "⚠️  Note: Accept the self-signed certificate warning in your browser"
+          - ""
+          - "🚀 Next Steps:"
+          - "  1. Access ArgoCD UI: https://{{ ansible_host }}:30443"
+          - "  2. Log in with admin and password above"
+          - "  3. Connect your GitLab repositories"
+          - "  4. Create your first ArgoCD application"
+          - ""
+          - "📝 Integration:"
+          - "  • GitLab integration ready via deploy tokens"
+          - "  • Ready for GitOps continuous delivery"
+          - "════════════════════════════════════════════════════════════════"

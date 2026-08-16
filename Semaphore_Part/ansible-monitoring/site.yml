@@ -1,0 +1,109 @@
+---
+- name: 📋 Monitoring Stack Deployment Information
+  hosts: localhost
+  connection: local
+  gather_facts: no
+  become: no
+  tasks:
+    - name: Display deployment information
+      debug:
+        msg:
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  PHASE 7: MONITORING - PROMETHEUS & GRAFANA                   ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📝 This playbook will:"
+          - "  ✓ Label Worker 2 for monitoring workloads"
+          - "  ✓ Deploy kube-prometheus-stack via Helm"
+          - "  ✓ Install Prometheus for metrics collection"
+          - "  ✓ Install Grafana with pre-configured dashboards"
+          - "  ✓ Install Alertmanager for alerting"
+          - "  ✓ Configure service monitors for cluster components"
+          - ""
+          - "🎯 Target node: Worker 2"
+          - ""
+          - "⏱️  Estimated time: 6-10 minutes"
+          - "════════════════════════════════════════════════════════════════"
+
+- name: Label worker2 for monitoring
+  hosts: control_plane
+  become: yes
+  roles:
+    - prerequisites
+
+- name: Deploy Prometheus & Grafana via Helm
+  hosts: control_plane
+  become: yes
+  roles:
+    - deploy
+
+- name: 📊 Monitoring Stack Deployment Summary
+  hosts: control_plane
+  become: yes
+  gather_facts: no
+  tasks:
+    - name: Get monitoring services
+      command: kubectl get svc -n monitoring
+      register: monitoring_services
+      changed_when: false
+      failed_when: false
+
+    - name: Get monitoring pods status
+      command: kubectl get pods -n monitoring
+      register: monitoring_pods
+      changed_when: false
+      failed_when: false
+
+    - name: Get Grafana admin password
+      shell: kubectl get secret -n monitoring kube-prometheus-stack-grafana -o jsonpath="{.data.admin-password}" | base64 -d
+      register: grafana_password
+      changed_when: false
+      failed_when: false
+
+    - name: Display completion summary
+      debug:
+        msg:
+          - ""
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  ✅ MONITORING STACK DEPLOYED SUCCESSFULLY                    ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📋 Access Information:"
+          - ""
+          - "🎨 Grafana Dashboard:"
+          - "  🌐 URL: http://{{ ansible_host }}:30300"
+          - "  👤 Username: admin"
+          - "  🔑 Password: {{ grafana_password.stdout | default('prom-operator') }}"
+          - ""
+          - "📊 Prometheus:"
+          - "  🌐 URL: http://{{ ansible_host }}:30900"
+          - ""
+          - "🔔 Alertmanager:"
+          - "  🌐 URL: http://{{ ansible_host }}:30903"
+          - ""
+          - "📦 Monitoring Services:"
+          - "{{ monitoring_services.stdout_lines | default(['Service info unavailable']) }}"
+          - ""
+          - "🔧 Monitoring Pods Status:"
+          - "{{ monitoring_pods.stdout_lines | default(['Pod status unavailable']) }}"
+          - ""
+          - "✅ Pre-built Dashboards Available:"
+          - "  • Kubernetes / Compute Resources / Cluster"
+          - "  • Kubernetes / Compute Resources / Namespace"
+          - "  • Kubernetes / Compute Resources / Node"
+          - "  • Kubernetes / Networking / Cluster"
+          - "  • Node Exporter / Nodes"
+          - "  • And many more..."
+          - ""
+          - "🚀 Next Steps:"
+          - "  1. Access Grafana: http://{{ ansible_host }}:30300"
+          - "  2. Explore pre-configured Kubernetes dashboards"
+          - "  3. Set up custom alerts in Alertmanager"
+          - "  4. Configure notification channels (Slack, email, etc.)"
+          - ""
+          - "📝 Features:"
+          - "  • Cluster-wide metrics collection"
+          - "  • Node and pod resource monitoring"
+          - "  • Service discovery and monitoring"
+          - "  • Custom dashboard creation"
+          - "════════════════════════════════════════════════════════════════"

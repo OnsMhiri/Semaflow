@@ -1,0 +1,395 @@
+---
+# Playbook - Bootstrap: verify connectivity and prepare all nodes
+# Works with password-based authentication (CloudStack) or key-based (Vagrant)
+
+# ============================================================
+# PHASE 0: Check Prerequisites on Controller
+# ============================================================
+- name: Check prerequisites on Semaphore controller
+  hosts: localhost
+  connection: local
+  gather_facts: no
+  become: no
+  tasks:
+    - name: Check if sshpass is available
+      command: which sshpass
+      register: sshpass_check
+      failed_when: false
+      changed_when: false
+
+    - name: Install sshpass if not available
+      block:
+        - name: Detect package manager
+          shell: |
+            if command -v apt-get >/dev/null 2>&1; then
+              echo "apt"
+            elif command -v yum >/dev/null 2>&1; then
+              echo "yum"
+            elif command -v dnf >/dev/null 2>&1; then
+              echo "dnf"
+            else
+              echo "unknown"
+            fi
+          register: pkg_manager
+          changed_when: false
+          when: sshpass_check.rc != 0
+
+        - name: Install sshpass using apt (Debian/Ubuntu)
+          apt:
+            name: sshpass
+            state: present
+            update_cache: yes
+          become: yes
+          when: 
+            - sshpass_check.rc != 0
+            - pkg_manager.stdout == "apt"
+
+        - name: Install sshpass using yum (RHEL/CentOS 7)
+          yum:
+            name: sshpass
+            state: present
+          become: yes
+          when: 
+            - sshpass_check.rc != 0
+            - pkg_manager.stdout == "yum"
+
+        - name: Install sshpass using dnf (RHEL/CentOS 8+)
+          dnf:
+            name: sshpass
+            state: present
+          become: yes
+          when: 
+            - sshpass_check.rc != 0
+            - pkg_manager.stdout == "dnf"
+
+        - name: Verify sshpass installation
+          command: which sshpass
+          register: sshpass_verify
+          failed_when: false
+          changed_when: false
+          when: sshpass_check.rc != 0
+
+        - name: Show installation success
+          debug:
+            msg: "✓ sshpass installed successfully at {{ sshpass_verify.stdout }}"
+          when: 
+            - sshpass_check.rc != 0
+            - sshpass_verify is defined
+            - sshpass_verify.rc == 0
+
+        - name: Fail if sshpass could not be installed
+          fail:
+            msg: |
+              ❌ CRITICAL: Failed to install sshpass automatically!
+              
+              Package manager: {{ pkg_manager.stdout | default('unknown') }}
+              
+              Please install sshpass manually:
+              
+                Ubuntu/Debian: sudo apt-get install -y sshpass
+                RHEL/CentOS:   sudo yum install -y sshpass
+              
+              Then re-run this task.
+          when: 
+            - sshpass_check.rc != 0
+            - sshpass_verify is defined
+            - sshpass_verify.rc != 0
+
+      when: 
+        - sshpass_check.rc != 0
+        - ansible_password is defined
+        - ansible_password != ''
+
+    - name: Read public key for later use
+      slurp:
+        src: "{{ lookup('env', 'HOME') }}/.ssh/id_rsa.pub"
+      register: public_key_content
+      ignore_errors: yes
+
+    - name: Set public key fact
+      set_fact:
+        controller_public_key: "{{ public_key_content['content'] | b64decode }}"
+      when: public_key_content is succeeded
+
+    - name: Execute setup_ssh_keys.sh to configure SSH keys & permissions
+      shell: "bash {{ playbook_dir }}/setup_ssh_keys.sh"
+      environment:
+        SSH_PASSWORD: "{{ ansible_password | default('') }}"
+      register: ssh_setup_script
+      ignore_errors: yes
+
+    - name: Display SSH setup script output
+      debug:
+        msg: "{{ ssh_setup_script.stdout_lines }}"
+      when: ssh_setup_script is defined and ssh_setup_script.stdout_lines is defined
+
+# ============================================================
+# PHASE 1: Deploy SSH Keys to VMs (if needed)
+# ============================================================
+- name: Deploy SSH public keys to all VMs (one-time setup)
+  hosts: k8s_cluster
+  gather_facts: no
+  become: no
+  vars:
+    ansible_connection: ssh
+    # Enable both password and key-based authentication attempts
+    ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=publickey,keyboard-interactive,password'
+    # ansible_password comes from inventory or Semaphore environment
+  tasks:
+    - name: Fail if password is not set in inventory
+      fail:
+        msg: |
+          ❌ CRITICAL: ansible_password is not defined in inventory!
+          
+          This playbook requires password authentication for initial SSH key deployment.
+          
+          Please set ansible_password in inventory/hosts.yml:
+          
+          all:
+            vars:
+              ansible_password: "your_password_here"
+          
+          Then re-run this task.
+      when: ansible_password is not defined or ansible_password == ''
+      run_once: yes
+    - name: Debug - Show if password is set
+      debug:
+        msg: "Password from inventory: {{ 'SET' if ansible_password is defined and ansible_password != '' else 'NOT SET' }}"
+      run_once: yes
+
+    - name: Test if SSH key authentication already works
+      wait_for_connection:
+        timeout: 5
+      register: key_test
+      ignore_errors: yes
+      vars:
+        ansible_ssh_private_key_file: "{{ lookup('env', 'HOME') }}/.ssh/id_rsa"
+        ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o PasswordAuthentication=no -o PubkeyAuthentication=yes -o PreferredAuthentications=publickey'
+        ansible_password: ""
+
+    - name: Show connection test result
+      debug:
+        msg: "Key test: {{ 'SUCCESS - keys work!' if key_test is succeeded else 'FAILED - will use password to deploy keys' }}"
+
+    - name: Deploy SSH key if password auth is needed
+      when: key_test is failed
+      block:
+        - name: Debug - Attempting password authentication
+          debug:
+            msg: "Attempting to connect with password authentication to {{ ansible_host }}"
+        
+        - name: Test password connectivity as root
+          wait_for_connection:
+            timeout: 5
+          register: password_test_root
+          ignore_errors: yes
+          vars:
+            ansible_user: root
+            ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=keyboard-interactive,password'
+
+        - name: Test password connectivity as node default sudo user (cp/w1/w2)
+          wait_for_connection:
+            timeout: 5
+          register: password_test_sudouser
+          ignore_errors: yes
+          when: password_test_root is failed
+          vars:
+            ansible_user: "{{ 'cp' if inventory_hostname == 'controlplane' else ('w1' if inventory_hostname == 'worker1' else ('w2' if inventory_hostname == 'worker2' else 'ubuntu')) }}"
+            ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=keyboard-interactive,password'
+
+        - name: Test password connectivity as ubuntu user
+          wait_for_connection:
+            timeout: 5
+          register: password_test_ubuntu
+          ignore_errors: yes
+          when: password_test_root is failed and (password_test_sudouser is not defined or password_test_sudouser is failed)
+          vars:
+            ansible_user: ubuntu
+            ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=keyboard-interactive,password'
+
+        - name: Set working SSH user fact
+          set_fact:
+            working_ssh_user: "{{ 'root' if (password_test_root is succeeded) else ('cp' if (inventory_hostname == 'controlplane' and password_test_sudouser is defined and password_test_sudouser is succeeded) else ('w1' if (inventory_hostname == 'worker1' and password_test_sudouser is defined and password_test_sudouser is succeeded) else ('w2' if (inventory_hostname == 'worker2' and password_test_sudouser is defined and password_test_sudouser is succeeded) else ('ubuntu' if (password_test_ubuntu is defined and password_test_ubuntu is succeeded) else 'root')))) }}"
+
+        - name: Show resolved SSH user
+          debug:
+            msg: "Connecting to {{ inventory_hostname }} ({{ ansible_host }}) as user: '{{ working_ssh_user }}'"
+
+        - name: Ensure root .ssh directory exists
+          file:
+            path: /root/.ssh
+            state: directory
+            mode: '0700'
+            owner: root
+            group: root
+          become: yes
+          vars:
+            ansible_user: "{{ working_ssh_user }}"
+            ansible_become_password: "{{ ansible_password }}"
+            ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=keyboard-interactive,password'
+
+        - name: Add SSH public key to root authorized_keys
+          authorized_key:
+            user: root
+            key: "{{ hostvars['localhost']['controller_public_key'] }}"
+            state: present
+          become: yes
+          vars:
+            ansible_user: "{{ working_ssh_user }}"
+            ansible_become_password: "{{ ansible_password }}"
+            ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=keyboard-interactive,password'
+
+        - name: Configure sshd to permit root login
+          lineinfile:
+            path: /etc/ssh/sshd_config
+            regexp: '^#?PermitRootLogin'
+            line: 'PermitRootLogin yes'
+          become: yes
+          vars:
+            ansible_user: "{{ working_ssh_user }}"
+            ansible_become_password: "{{ ansible_password }}"
+
+        - name: Configure sshd to permit password authentication
+          lineinfile:
+            path: /etc/ssh/sshd_config
+            regexp: '^#?PasswordAuthentication'
+            line: 'PasswordAuthentication yes'
+          become: yes
+          vars:
+            ansible_user: "{{ working_ssh_user }}"
+            ansible_become_password: "{{ ansible_password }}"
+
+        - name: Configure sshd to permit pubkey authentication
+          lineinfile:
+            path: /etc/ssh/sshd_config
+            regexp: '^#?PubkeyAuthentication'
+            line: 'PubkeyAuthentication yes'
+          become: yes
+          vars:
+            ansible_user: "{{ working_ssh_user }}"
+            ansible_become_password: "{{ ansible_password }}"
+
+        - name: Ensure sshd_config.d directory exists
+          file:
+            path: /etc/ssh/sshd_config.d
+            state: directory
+            mode: '0755'
+          become: yes
+          ignore_errors: yes
+          vars:
+            ansible_user: "{{ working_ssh_user }}"
+            ansible_become_password: "{{ ansible_password }}"
+
+        - name: Create sshd override config for cloud-init compatibility
+          copy:
+            dest: /etc/ssh/sshd_config.d/99-permit-root.conf
+            content: |
+              PermitRootLogin yes
+              PubkeyAuthentication yes
+              PasswordAuthentication yes
+            mode: '0644'
+          become: yes
+          ignore_errors: yes
+          vars:
+            ansible_user: "{{ working_ssh_user }}"
+            ansible_become_password: "{{ ansible_password }}"
+
+        - name: Restart SSH service
+          service:
+            name: "{{ 'ssh' if (ansible_os_family | default('Debian')) == 'Debian' else 'sshd' }}"
+            state: restarted
+          become: yes
+          ignore_errors: yes
+          vars:
+            ansible_user: "{{ working_ssh_user }}"
+            ansible_become_password: "{{ ansible_password }}"
+
+        - name: Wait for SSH to be available again
+          wait_for_connection:
+            delay: 2
+            timeout: 30
+          vars:
+            ansible_user: "{{ working_ssh_user }}"
+            ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=keyboard-interactive,password'
+
+      rescue:
+        - name: Show password authentication failure details
+          debug:
+            msg: |
+              ❌ Password authentication failed for {{ inventory_hostname }} ({{ ansible_host }})
+              
+              Possible reasons:
+              1. Wrong password in inventory file
+              2. PasswordAuthentication disabled in /etc/ssh/sshd_config on target VM
+              3. Root login disabled on target VM
+              4. sshpass not installed on Semaphore server
+              
+              Please check:
+              - inventory/hosts.yml has correct ansible_password
+              - Target VM allows password authentication
+              - Run: sudo apt-get install -y sshpass (on Semaphore server)
+        
+        - name: Fail with helpful message
+          fail:
+            msg: "Cannot connect to {{ inventory_hostname }}. See debug message above for details."
+
+    - name: Verify key-based authentication works
+      ping:
+      vars:
+        ansible_password: ""
+
+    - name: Success message
+      debug:
+        msg: "✓ SSH key authentication configured for {{ inventory_hostname }}"
+
+# ============================================================
+# PHASE 2: Prepare Local SSH Environment
+# ============================================================
+- name: Prepare local SSH environment & host keys
+  hosts: localhost
+  connection: local
+  gather_facts: no
+  become: no
+  tasks:
+    - name: Ensure ~/.ssh directory exists on local controller
+      file:
+        path: "{{ lookup('env', 'HOME') }}/.ssh"
+        state: directory
+        mode: '0700'
+      ignore_errors: yes
+
+    - name: Generate SSH key pair on local controller if missing
+      openssh_keypair:
+        path: "{{ lookup('env', 'HOME') }}/.ssh/id_rsa"
+        type: rsa
+        size: 4096
+      ignore_errors: yes
+
+    - name: Scan SSH host keys of all cluster nodes dynamically from inventory
+      shell: "ssh-keyscan -H {{ hostvars[item]['ansible_host'] }} >> {{ lookup('env', 'HOME') }}/.ssh/known_hosts 2>/dev/null || true"
+      loop: "{{ groups['k8s_cluster'] }}"
+      ignore_errors: yes
+      changed_when: false
+      when: groups['k8s_cluster'] is defined
+
+# ============================================================
+# PHASE 3: Verify Connectivity
+# ============================================================
+- name: Verify SSH connectivity to all VMs (with keys)
+  hosts: k8s_cluster
+  become: no
+  gather_facts: no
+  vars:
+    ansible_password: ""
+  roles:
+    - connectivity_check
+
+# ============================================================
+# PHASE 4: Gather System Information
+# ============================================================
+- name: Gather system info from all nodes
+  hosts: k8s_cluster
+  become: yes
+  roles:
+    - system_info
+

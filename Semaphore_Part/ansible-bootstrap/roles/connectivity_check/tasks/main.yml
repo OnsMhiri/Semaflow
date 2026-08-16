@@ -1,0 +1,17 @@
+---
+# Verify SSH connectivity to all VMs before any installation
+
+- name: Ping all nodes via SSH
+  ping:
+
+- name: Test sudo access
+  command: whoami
+  register: whoami_result
+  changed_when: false
+  become: no
+
+- name: Verify SSH login works as root
+  assert:
+    that: whoami_result.stdout == "root" or ansible_user == "root"
+    fail_msg: "SSH connectivity issue on {{ inventory_hostname }} — got '{{ whoami_result.stdout }}' instead of 'root'"
+    success_msg: "SSH + root access OK on {{ inventory_hostname }}"

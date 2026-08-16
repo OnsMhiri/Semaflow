@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ app_name }}
+  namespace: {{ app_namespace }}
+  labels:
+    app: {{ app_name }}
+spec:
+  type: {{ app_service_type | default('NodePort') }}
+  selector:
+    app: {{ app_name }}
+  ports:
+    - protocol: TCP
+      port: {{ app_port | default(8002) }}
+      targetPort: {{ app_target_port | default(app_port | default(8002)) }}
+{% if app_nodeport is defined and app_nodeport != "" %}
+      nodePort: {{ app_nodeport }}
+{% elif app_port is defined and (app_port | int) >= 30000 and (app_port | int) <= 32767 %}
+      nodePort: {{ app_port }}
+{% endif %}

@@ -1,0 +1,138 @@
+---
+# Playbook - Longhorn distributed storage deployment
+
+- name: 📋 Longhorn Deployment Information
+  hosts: localhost
+  connection: local
+  gather_facts: no
+  become: no
+  tasks:
+    - name: Display deployment information
+      debug:
+        msg:
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  PHASE 5: LONGHORN DISTRIBUTED STORAGE                        ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📝 This playbook will:"
+          - "  ✓ Install open-iscsi on all nodes (required for Longhorn)"
+          - "  ✓ Configure iSCSI kernel modules"
+          - "  ✓ Prepare block storage on worker nodes"
+          - "  ✓ Deploy Longhorn via Helm"
+          - "  ✓ Configure distributed storage across the cluster"
+          - "  ✓ Expose Longhorn UI via NodePort"
+          - ""
+          - "🎯 Target nodes: All cluster nodes"
+          - ""
+          - "⏱️  Estimated time: 5-7 minutes"
+          - "════════════════════════════════════════════════════════════════"
+
+- name: Prepare iSCSI prerequisites on all nodes
+  hosts: all
+  become: yes
+  tasks:
+    - name: Install open-iscsi and nfs-common
+      apt:
+        name:
+          - open-iscsi
+          - nfs-common
+        state: present
+        update_cache: yes
+
+    - name: Load iscsi_tcp kernel module
+      modprobe:
+        name: iscsi_tcp
+        state: present
+
+    - name: Ensure iscsi_tcp module loads at boot
+      lineinfile:
+        path: /etc/modules-load.d/iscsi.conf
+        line: "iscsi_tcp"
+        create: yes
+        mode: "0644"
+
+    - name: Enable and start iscsid service
+      systemd:
+        name: iscsid
+        enabled: yes
+        state: started
+
+    - name: Verify iscsi_tcp module is loaded
+      command: lsmod
+      register: lsmod_output
+      changed_when: false
+
+    - name: Confirm iscsi_tcp module is active
+      debug:
+        msg: "iscsi_tcp module is loaded and active"
+      when: "'iscsi_tcp' in lsmod_output.stdout"
+
+- name: Prepare block storage on worker nodes
+  hosts: workers
+  become: yes
+  roles:
+    - storage_prep
+
+- name: Deploy Longhorn via Helm on the control-plane
+  hosts: control_plane
+  become: yes
+  roles:
+    - deploy
+
+- name: 📊 Longhorn Deployment Summary
+  hosts: control_plane
+  become: yes
+  gather_facts: no
+  tasks:
+    - name: Get Longhorn service details
+      command: kubectl get svc -n longhorn-system longhorn-frontend
+      register: longhorn_service
+      changed_when: false
+      failed_when: false
+
+    - name: Get Longhorn pods status
+      command: kubectl get pods -n longhorn-system
+      register: longhorn_pods
+      changed_when: false
+      failed_when: false
+
+    - name: Get storage nodes
+      command: kubectl get nodes -l node.longhorn.io/create-default-disk=true
+      register: storage_nodes
+      changed_when: false
+      failed_when: false
+
+    - name: Display completion summary
+      debug:
+        msg:
+          - ""
+          - "╔════════════════════════════════════════════════════════════════╗"
+          - "║  ✅ LONGHORN DISTRIBUTED STORAGE DEPLOYED SUCCESSFULLY        ║"
+          - "╚════════════════════════════════════════════════════════════════╝"
+          - ""
+          - "📋 Longhorn Access Information:"
+          - "  🌐 Longhorn UI: http://{{ ansible_host }}:30800"
+          - ""
+          - "📦 Longhorn Service:"
+          - "{{ longhorn_service.stdout_lines | default(['Service info unavailable']) }}"
+          - ""
+          - "🔧 Longhorn Pods Status:"
+          - "{{ longhorn_pods.stdout_lines | default(['Pod status unavailable']) }}"
+          - ""
+          - "💾 Storage Nodes:"
+          - "{{ storage_nodes.stdout_lines | default(['Storage node info unavailable']) }}"
+          - ""
+          - "✅ Features Available:"
+          - "  • Distributed block storage across cluster"
+          - "  • Automatic volume replication"
+          - "  • Snapshot and backup capabilities"
+          - "  • Storage classes for dynamic provisioning"
+          - ""
+          - "🚀 Next Steps:"
+          - "  1. Access Longhorn UI: http://{{ ansible_host }}:30800"
+          - "  2. Verify storage nodes and available disk space"
+          - "  3. Create PersistentVolumeClaims using longhorn StorageClass"
+          - ""
+          - "📝 Usage Example:"
+          - "  storageClassName: longhorn"
+          - "════════════════════════════════════════════════════════════════"

@@ -1,0 +1,74 @@
+---
+# Prepare each worker node's extra block device for Longhorn
+
+- name: Show block devices (diagnostic)
+  command: lsblk
+  register: lsblk_out
+  changed_when: false
+
+- name: Display block devices
+  debug:
+    var: lsblk_out.stdout_lines
+
+- name: Check current filesystem on the Longhorn disk
+  command: "blkid -o value -s TYPE {{ longhorn_disk_device }}"
+  register: longhorn_disk_fs
+  changed_when: false
+  failed_when: false
+
+- name: Format the Longhorn disk with {{ longhorn_fs_type }} (only if not already formatted)
+  filesystem:
+    fstype: "{{ longhorn_fs_type }}"
+    dev: "{{ longhorn_disk_device }}"
+  when: longhorn_disk_fs.stdout | trim == ""
+
+- name: Create Longhorn mount directory
+  file:
+    path: "{{ longhorn_mount_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Mount the Longhorn disk and persist in /etc/fstab
+  mount:
+    path: "{{ longhorn_mount_dir }}"
+    src: "{{ longhorn_disk_device }}"
+    fstype: "{{ longhorn_fs_type }}"
+    opts: defaults
+    state: mounted
+
+- name: Verify the mount
+  command: "findmnt {{ longhorn_mount_dir }}"
+  register: findmnt_out
+  changed_when: false
+
+- name: Display mount status
+  debug:
+    var: findmnt_out.stdout_lines
+
+# Longhorn CSI driver (longhorn-driver-deployer) needs access to the kubelet
+# plugin directories. By default kubeadm creates them with mode 750 (root-only),
+# which causes the driver-deployer container to crash with exit code 1.
+# A systemd drop-in ensures the chmod is re-applied on every kubelet restart.
+- name: Create kubelet systemd drop-in directory
+  file:
+    path: /etc/systemd/system/kubelet.service.d
+    state: directory
+    mode: "0755"
+
+- name: Create systemd drop-in to keep kubelet plugin dirs accessible for CSI
+  copy:
+    dest: /etc/systemd/system/kubelet.service.d/10-csi-perms.conf
+    content: |
+      [Service]
+      ExecStartPost=/bin/chmod 755 /var/lib/kubelet/plugins /var/lib/kubelet/plugins_registry
+    mode: "0644"
+  notify: Reload systemd and restart kubelet
+
+- name: Ensure kubelet plugin directories are accessible right now (immediate fix)
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /var/lib/kubelet/plugins
+    - /var/lib/kubelet/plugins_registry
