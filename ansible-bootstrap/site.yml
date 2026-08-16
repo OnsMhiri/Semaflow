@@ -13,12 +13,14 @@
         path: "{{ lookup('env', 'HOME') }}/.ssh"
         state: directory
         mode: '0700'
+      ignore_errors: yes
 
     - name: Generate SSH key pair on local controller if missing
       openssh_keypair:
         path: "{{ lookup('env', 'HOME') }}/.ssh/id_rsa"
         type: rsa
         size: 4096
+      ignore_errors: yes
 
     - name: Scan SSH host keys of all cluster nodes dynamically from inventory
       shell: "ssh-keyscan -H {{ hostvars[item]['ansible_host'] }} >> {{ lookup('env', 'HOME') }}/.ssh/known_hosts 2>/dev/null || true"

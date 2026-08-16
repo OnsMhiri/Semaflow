@@ -794,8 +794,8 @@
       "owner": "ali",
       "last_updated": "2026-07-30T16:19:50.655548+00:00",
       "last_job_id": "674eb1b4",
-      "verified": true,
-      "verification_details": "OK"
+      "verified": false,
+      "verification_details": "ssh: connect to host 10.110.188.142 port 22: Connection timed out"
     },
     {
       "name": "longhorn",
