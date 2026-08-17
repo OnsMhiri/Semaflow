@@ -152,9 +152,9 @@ The production infrastructure runs on **Apache CloudStack** with a 3-node Kubern
 | **Kubernetes** (kubeadm) | All nodes | — | Container orchestration platform |
 | **Containerd** | All nodes | — | OCI-compliant container runtime |
 | **Calico** | All nodes | — | CNI network plugin (pod networking) |
-| **Longhorn** | Worker 2 | — | Distributed block storage for K8s |
+| **Longhorn** | Workers | — | Distributed block storage for K8s |
 | **GitLab CE** | Worker 1 | `30080` | Self-hosted Git + CI/CD pipelines |
-| **ArgoCD** | Worker 2 | `30088` | GitOps continuous delivery controller |
+| **ArgoCD** | Worker 2 | `31253` | GitOps continuous delivery controller |
 | **SonarQube** | Worker 2 | `30090` | Code quality & security analysis |
 | **Prometheus** | Worker 2 | — | Metrics scraping & alerting |
 | **Grafana** | Worker 2 | `30091` | Observability dashboards |
@@ -172,7 +172,7 @@ The production infrastructure runs on **Apache CloudStack** with a 3-node Kubern
 ## Project Structure
 
 ```text
-Internship-Devops/
+Semaflow/
 │
 ├── backend/                          # FastAPI Backend
 │   ├── app/
@@ -278,7 +278,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 **Step 1 — Clone the repository**
 ```bash
 git clone <repository-url>
-cd Internship-Devops
+cd Semaflow
 ```
 
 **Step 2 — Start the database**
@@ -460,13 +460,41 @@ The inventory tells Semaphore which servers to target.
   - **Path:** `inventory/hosts.yml`
 - Click **Save**
 
-> **Important for Semaphore Bootstrap:** The `Semaphore_Part/ansible-bootstrap/site.yml` has an extended Phase 0 and Phase 1 that automatically deploy SSH keys to the VMs using password authentication. You must add `ansible_password` to your `Semaphore_Part/inventory/hosts.yml` before running the bootstrap:
+> **Important for Semaphore Bootstrap:** The `Semaphore_Part/ansible-bootstrap/site.yml` has an extended Phase 0 and Phase 1 that automatically deploy SSH keys to the VMs using password authentication. You must add `ansible_password` to your `Semaphore_Part/inventory/hosts.yml` before running the bootstrap.
+>
+> **Option 1 — Same password for all VMs:** Add `ansible_password` under the global `vars` block:
 > ```yaml
 > all:
 >   vars:
 >     ansible_user: root
 >     ansible_password: "your_vm_password_here"
 >     ansible_ssh_private_key_file: ~/.ssh/id_rsa
+>     ansible_python_interpreter: /usr/bin/python3
+> ```
+>
+> **Option 2 — Different password per VM:** Add `ansible_password` inline under each host:
+> ```yaml
+> all:
+>   children:
+>     k8s_cluster:
+>       children:
+>         control_plane:
+>           hosts:
+>             controlplane:
+>               ansible_host: 10.110.188.142
+>               ansible_password: "controlplane_password"
+>         workers:
+>           hosts:
+>             worker1:
+>               ansible_host: 10.110.188.143
+>               ansible_password: "worker1_password"
+>             worker2:
+>               ansible_host: 10.110.188.145
+>               ansible_password: "worker2_password"
+>   vars:
+>     ansible_user: root
+>     ansible_ssh_private_key_file: ~/.ssh/id_rsa
+>     ansible_python_interpreter: /usr/bin/python3
 > ```
 
 #### 5. Add Environment Variables (Optional)
@@ -519,6 +547,23 @@ Create one template per playbook, in this order:
 3. Optionally override variables for this specific run
 4. Click **Run**
 5. Watch the live log output in the **Task** view
+
+### Workflows
+
+Workflows let you chain multiple Task Templates together into a sequential pipeline, so you can automate the full cluster setup with a single click.
+
+#### Create a Workflow
+
+- Go to **Workflows** in the left sidebar
+- Click **+ New Workflow** and give it a meaningful name (e.g. `Full Cluster Setup`)
+- In the workflow editor, drag a **Task node** onto the canvas
+- Select the desired **Task Template** from the dropdown on that node
+- Repeat for each step of your pipeline — drag additional **Task node**, assign their templates, and **link them** by connecting the output of one node to the input of the next
+- Once all nodes are connected in the correct order, click **Run** to execute the entire workflow
+
+> **Tip:** Follow the same order as the [Recommended Task Templates](#recommended-task-templates) table above to ensure dependencies are respected during a full cluster provisioning run.
+
+---
 
 #### Stop Semaphore
 
@@ -619,7 +664,7 @@ Every pipeline run will now automatically push code analysis results to SonarQub
 | **pgAdmin** | `http://localhost:5050` | `admin@semaflow.dev` / `admin_secret` |
 | **Semaphore UI** | `http://localhost:3001` | `admin` / `admin` |
 | **GitLab** (deployed) | `http://<CP_IP>:30080` | `root` / auto-generated |
-| **ArgoCD** (deployed) | `http://<CP_IP>:30088` | `admin` / auto-generated |
+| **ArgoCD** (deployed) | `http://<CP_IP>:31253` | `admin` / auto-generated |
 | **SonarQube** (deployed) | `http://<CP_IP>:30090` | `admin` / `admin` |
 | **Grafana** (deployed) | `http://<CP_IP>:30091` | `admin` / auto-generated |
 
