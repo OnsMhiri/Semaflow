@@ -31,5 +31,47 @@ services:
       postgres:
         condition: service_healthy
 
+  # backend: (uncomment once backend/Dockerfile is ready)
+  #   build:
+  #     context: .
+  #     dockerfile: backend/Dockerfile
+  #   container_name: semaflow_backend
+  #   restart: unless-stopped
+  #   environment:
+  #     DATABASE_URL: postgresql://${POSTGRES_USER:-semaflow}:${POSTGRES_PASSWORD:-semaflow_secret}@postgres:5432/${POSTGRES_DB:-semaflow_db}
+  #   ports:
+  #     - "8000:8000"
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #   healthcheck:
+  #     test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+  #     interval: 15s
+  #     timeout: 5s
+  #     start_period: 20s
+  #     retries: 5
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: semaflow-frontend:latest
+    container_name: semaflow_frontend
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "${FRONTEND_PORT:-8501}:8501"
+    # depends_on:
+    #   backend:
+    #     condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
+
 volumes:
   postgres_data:
