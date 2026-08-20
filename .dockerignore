@@ -1,18 +1,11 @@
-# ============================================================
-#  .dockerignore — Semaflow monorepo
-#  Keeps Docker build contexts lean & fast.
-# ============================================================
-
 # Python cache
 **/__pycache__/
 **/*.py[cod]
-**/*.pyo
 **/*.pyc
 **/.pytest_cache/
 **/*.egg-info/
-**/*.egg
 
-# Virtual environments (uv / venv)
+# Virtual environments
 .venv/
 venv/
 env/
@@ -21,40 +14,18 @@ env/
 .git/
 .gitignore
 
-# IDE / editor artefacts
+# IDE
 .vscode/
 .idea/
 *.swp
-*.swo
 .DS_Store
-Thumbs.db
 
-# Node / JS (not used here but safe to exclude)
-node_modules/
-npm-debug.log
-
-# Test & coverage artefacts
+# Test & coverage
 htmlcov/
 .coverage
-.tox/
 .mypy_cache/
 .ruff_cache/
 
-# Ansible working dirs (not needed in containers)
-ansible-bootstrap/
-ansible-argocd/
-ansible-gitlab/
-ansible-k8s/
-ansible-longhorn/
-ansible-monitoring/
-ansible-reset/
-ansible-sonarqube/
-inventory/
-Semaphore_Part/
-
-# Docs & misc
-README.md
-*.md
-*.lock
+# Lock files (not needed in images)
 uv.lock
 pyproject.toml

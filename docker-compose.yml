@@ -31,25 +31,31 @@ services:
       postgres:
         condition: service_healthy
 
-  # backend: (uncomment once backend/Dockerfile is ready)
-  #   build:
-  #     context: .
-  #     dockerfile: backend/Dockerfile
-  #   container_name: semaflow_backend
-  #   restart: unless-stopped
-  #   environment:
-  #     DATABASE_URL: postgresql://${POSTGRES_USER:-semaflow}:${POSTGRES_PASSWORD:-semaflow_secret}@postgres:5432/${POSTGRES_DB:-semaflow_db}
-  #   ports:
-  #     - "8000:8000"
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #   healthcheck:
-  #     test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-  #     interval: 15s
-  #     timeout: 5s
-  #     start_period: 20s
-  #     retries: 5
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: semaflow-backend:latest
+    container_name: semaflow_backend
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-semaflow_db}
+      DB_USER: ${POSTGRES_USER:-semaflow}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-semaflow_secret}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
 
   frontend:
     build:
@@ -62,9 +68,9 @@ services:
       BACKEND_URL: http://backend:8000
     ports:
       - "${FRONTEND_PORT:-8501}:8501"
-    # depends_on:
-    #   backend:
-    #     condition: service_healthy
+    depends_on:
+      backend:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c",
              "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')"]
